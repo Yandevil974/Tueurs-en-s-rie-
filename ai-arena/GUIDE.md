@@ -403,6 +403,28 @@ premium, compter le prix d'une seconde génération de la longueur du
 dépassement. C'est mesuré, pas estimé au doigt mouillé : `usage` des deux
 appels est additionné (`sumUsage`).
 
+### Un seul flux : plus de blancs pendant la réponse
+
+Trois défauts d'affichage donnaient l'impression que la réponse « se coupait »,
+alors que le texte arrivait bien :
+
+| Symptôme | Cause mesurée | Correctif |
+|---|---|---|
+| Écran vide pendant la consultation | La carte de réponse n'était créée qu'à la fin de la consultation (10–20 s) | `buildSynth` est appelée dès la construction du tour, avec l'état « en préparation » |
+| Trou entre brouillons et réponse | Les 4 brouillons s'ouvraient en grand et grandissaient, puis se refermaient d'un coup | Repliés par défaut, hauteur plafonnée (`min(46vh, 420px)`), 5 lignes par carte en cours |
+| Page qui saute à l'arrivée de la synthèse | `follow()` collait au bas du document — donc au bas des brouillons | `follow()` cale maintenant le **bas de la carte de réponse** à 85 % de la hauteur visible |
+
+En plus : `paintSynth` met la carte à jour **en place** (`replaceChildren`) au
+lieu de la remplacer, ce qui évite de perdre l'ancrage du défilement ; l'aperçu
+(`livePreview`) affiche le brouillon le plus avancé, mis à jour à chaque
+morceau reçu par `syncPreview` ; et une barre de progression indéterminée
+montre que ça travaille.
+
+Mesures au navigateur, en simulant un vrai flux morceau par morceau : premier
+texte visible à **~600 ms**, passage à la réponse finale vers 2,4 s, **zéro saut
+de mise en page de plus de 150 px**, zéro erreur console. L'ordre du DOM est
+vérifié : `collab-head` → `synth` → `drafts-wrap`.
+
 ### Preset « Photo »
 
 Un cinquième bouton dans le panneau (`data-preset="photo"`, icône appareil photo) pré-sélectionne

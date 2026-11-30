@@ -440,6 +440,22 @@ body:not(.has-chat) .panelbar, body:not(.has-chat) .empty { display: none; }
 .synth-foot { display: flex; align-items: center; gap: 6px 9px; flex-wrap: wrap; margin-top: 13px; padding-top: 10px; border-top: 1px solid var(--line-soft); color: var(--faint); font: 10px/1.5 var(--mono); }
 .synth-foot .sep { width: 2px; height: 2px; border-radius: 50%; background: var(--faint); opacity: 0.6; }
 .synth-foot .spacer { flex: 1; }
+.synth.is-waiting .synth-body { min-height: 3.4em; }
+.synth-progress { position: relative; flex: 1; height: 2px; border-radius: 99px; overflow: hidden; background: var(--line); }
+.synth-progress i { position: absolute; inset: 0; width: 34%; border-radius: 99px; background: var(--mint); animation: sweep 1.25s ease-in-out infinite; }
+@keyframes sweep { 0% { transform: translateX(-100%); } 100% { transform: translateX(320%); } }
+.synth-body[data-preview]::before {
+  content: "Aperçu — " attr(data-preview) " écrit encore";
+  display: block; margin-bottom: 8px; color: var(--faint);
+  font: 10px/1.4 var(--mono); letter-spacing: 0.04em;
+}
+.synth-body[data-preview=""]::before { content: "Les modèles démarrent…"; }
+.drafts-wrap { transition: opacity 0.18s ease; }
+.drafts-wrap:not(.is-open) .drafts { animation: none; }
+/* Les cartes de brouillon ne grandissent plus sans fin : on lit trois lignes,
+   la liste défile, la page ne bouge plus. */
+.drafts-wrap .drafts { max-height: min(46vh, 420px); overflow-y: auto; overscroll-behavior: contain; }
+.draft.is-streaming .draft-body { max-height: 4.9em; overflow: hidden; -webkit-mask-image: linear-gradient(#000 62%, transparent); mask-image: linear-gradient(#000 62%, transparent); }
 .synth-foot .cut-note { color: var(--danger); }
 .synth-foot .cut-btn { height: 23px; padding: 0 9px; border-radius: 7px; font-size: 10.5px; }
 .synth-actions { display: flex; align-items: center; gap: 3px; }
@@ -1930,6 +1946,10 @@ body.drawer-open { overflow: hidden; }
 
   function prettyName(name, id) {
     var n = String(name || id || "");
+    /* Un identifiant brut (nvidia/nemotron…) reste lisible en le dépouillant. */
+    if (n.indexOf("/") !== -1) n = n.replace(/^.*\//, "");
+    if (/:free$/i.test(n)) n = n.replace(/:free$/i, "");
+    if (!/\s/.test(n) && /[-_]/.test(n)) n = n.replace(/[-_]/g, " ");
     n = n.replace(/^[^:]{2,40}:\s*/, "");
     n = n.replace(/\s*\((?:free|gratuit|paid|premium)\)\s*$/i, "").replace(/:free\s*$/i, "");
     return n.length > 46 ? n.slice(0, 44).trim() + "…" : n;
@@ -3433,15 +3453,22 @@ body.drawer-open { overflow: hidden; }
     var wrap = elem("div", "synth");
     wrap.dataset.synth = "1";
     var synth = turn.synth;
+    var waiting = !synth;
 
     var head = elem("div", "synth-head");
     var label = elem("span", "synth-label");
     label.appendChild(elem("span", "spark", "✦"));
-    label.appendChild(document.createTextNode(!synth ? (turn.solo ? "Aucune réponse" : "Pas de réponse finale") :
+    label.appendChild(document.createTextNode(waiting ? (turn.solo ? "Réponse en cours" : "Réponse en préparation") :
       turn.solo ? "Réponse" : synth.fallback ? "Meilleur brouillon" : "Réponse finale"));
     head.appendChild(label);
 
-    var model = synth && synth.key ? modelByKey(synth.key) : null;
+    /* Pendant l'attente, l'en-tête montre le modèle qui est en train de
+       rédiger le mieux (l'aperçu) : la carte n'est plus anonyme. */
+    var model = synth && synth.key ? modelByKey(synth.key) :
+      waiting ? (function () {
+        var p = livePreview(turn);
+        return p ? modelByKey(p.key) : null;
+      })() : null;
     if (model) {
       var m = elem("span", "synth-model");
       m.appendChild(avatarEl(model));
@@ -3452,7 +3479,7 @@ body.drawer-open { overflow: hidden; }
 
     var status = elem("span", "synth-status");
     if (!synth) {
-      status.textContent = "aucune manche exploitable";
+      paintWaitStatus(status, turn);
     } else if (synth.status === "streaming") {
       var dot = elem("span", "live-dot");
       status.appendChild(dot);
@@ -3472,13 +3499,58 @@ body.drawer-open { overflow: hidden; }
     wrap.appendChild(body);
 
     var foot = elem("div", "synth-foot");
-    paintSynthFoot(foot, turn);
-    if (turn.synth) wrap.appendChild(foot);
+    if (turn.synth) paintSynthFoot(foot, turn);
+    else {
+      /* Barre de progression indéterminée : on sait que ça travaille. */
+      var bar = elem("div", "synth-progress");
+      bar.appendChild(elem("i"));
+      foot.appendChild(bar);
+      var stepsTxt = turn.solo ? "le modèle rédige" :
+        (turn.steps && turn.steps.synth === "run" ? "synthèse en cours" : "consultation des modèles");
+      foot.appendChild(elem("span", "", stepsTxt));
+    }
+    wrap.appendChild(foot);
     return wrap;
+  }
+
+  /* Rafraîchit uniquement le corps de la carte d'attente. Appelé à chaque
+     morceau reçu : pas de reconstruction, pas de saut de mise en page. */
+  function syncPreview(turn) {
+    if (turn.synth) return;
+    var root = turnEl(turn);
+    if (!root) return;
+    var body = root.querySelector(".synth .synth-body");
+    if (body) paintSynthBody(body, turn);
+    var status = root.querySelector(".synth .synth-status");
+    if (status) paintWaitStatus(status, turn);
+  }
+
+  /* Ce que montre la carte pendant que les modèles travaillent :
+     le brouillon le plus avancé, en direct. L'utilisateur lit quelque chose
+     tout de suite, puis la réponse finale prend sa place sans que la page
+     bouge de hauteur. */
+  function livePreview(turn) {
+    var best = null;
+    (turn.drafts || []).forEach(function (d) {
+      if (!d.content || !d.content.trim()) return;
+      if (!best || d.content.length > best.content.length) best = d;
+    });
+    return best;
   }
 
   function paintSynthBody(body, turn) {
     var synth = turn.synth;
+    if (!synth) {
+      var prev = livePreview(turn);
+      var m = prev ? modelByKey(prev.key) : null;
+      var text = prev ? plainStream(prev.content) : "";
+      var who = prev ? (m ? shortName(prettyName(m.name, m.id)) : "un modèle") : "";
+      body.className = "synth-body streaming";
+      if (body.dataset.preview === who && body.textContent === text) return;
+      body.dataset.preview = who;
+      body.textContent = text;
+      return;
+    }
     if (!synth) {
       var fail = elem("div", "synth-error");
       fail.appendChild(elem("strong", "", "Aucun brouillon exploitable."));
@@ -3522,6 +3594,20 @@ body.drawer-open { overflow: hidden; }
     } else {
       body.textContent = "(pas de contenu)";
     }
+  }
+
+  function paintWaitStatus(status, turn) {
+    var alive = (turn.drafts || []).filter(function (d) { return d.status === "streaming"; }).length;
+    var live = livePreview(turn);
+    var txt = alive ?
+      (live ? "aperçu · " + alive + " en cours" : alive + (alive > 1 ? " modèles écrivent" : " modèle écrit")) :
+      "passage à la synthèse";
+    var key = alive + "|" + txt;
+    if (status.dataset.k === key) return;
+    status.dataset.k = key;
+    status.replaceChildren();
+    if (alive) status.appendChild(elem("span", "live-dot"));
+    status.appendChild(document.createTextNode(txt));
   }
 
   function paintSynthFoot(foot, turn) {
@@ -3658,6 +3744,9 @@ body.drawer-open { overflow: hidden; }
     article.appendChild(you);
 
     var collab = elem("div", "collab");
+    /* La carte de réponse est créée TOUT DE SUITE, même vide. Avant, elle
+       n'apparaissait qu'à la fin de la consultation : pendant 10 à 20 s la
+       page restait bloquée sur un écran vide, puis sautait d'un coup. */
     var head = elem("div", "collab-head");
     var steps = elem("div", "steps");
     var stepDefs = turn.solo ? [["synth", "1", "Réponse"]] :
@@ -3681,10 +3770,6 @@ body.drawer-open { overflow: hidden; }
     head.appendChild(right);
     collab.appendChild(head);
 
-    /* La réponse finale passe en premier : c'est LE résultat.
-       Les brouillons sont secondaires, repliés derrière un bouton. */
-    if (turn.synth) collab.appendChild(buildSynth(turn));
-
     if (!turn.solo) {
       var wrap = elem("div", "drafts-wrap");
       wrap.dataset.draftsWrap = String(turn.id);
@@ -3700,13 +3785,22 @@ body.drawer-open { overflow: hidden; }
       collab.appendChild(wrap);
       paintDraftsWrap(wrap, turn);
     }
+    /* Ordre final : bandeau, réponse, puis brouillons. */
+    var wrapEl = collab.querySelector("[data-drafts-wrap]");
+    if (wrapEl) collab.insertBefore(buildSynth(turn), wrapEl);
+    else collab.appendChild(buildSynth(turn));
+    collab.insertBefore(head, collab.firstChild);
     article.appendChild(collab);
     return article;
   }
 
+  /* Repliés par défaut. Pendant la consultation, quatre cartes qui écrivent en
+     même temps occupent tout l'écran et repoussent la réponse hors de vue :
+     c'est de là que venaient les zones vides. La carte de réponse montre déjà
+     l'avancement ; les brouillons s'ouvrent à la demande, et restent ouverts
+     une fois ouverts (plus de fermeture automatique, donc plus de saut). */
   function draftsOpen(turn) {
-    if (!turn.synth) return true;                 /* pendant la consultation : on montre les brouillons */
-    return state.ui.showDrafts.has(turn.id);      /* ensuite : repliés par défaut */
+    return state.ui.showDrafts.has(turn.id);
   }
 
   function paintDraftsWrap(wrap, turn) {
@@ -3780,6 +3874,12 @@ body.drawer-open { overflow: hidden; }
     }
     var foot = card.querySelector(".draft-foot");
     if (foot) { foot.replaceChildren(); foot.appendChild(draftFoot(d)); }
+    /* L'aperçu de la réponse suit le brouillon le plus avancé. */
+    var root2 = turnEl(turn);
+    if (root2 && !turn.synth) {
+      var prevBody = root2.querySelector(".synth .synth-body");
+      if (prevBody) paintSynthBody(prevBody, turn);
+    }
     updateSteps(turn);
   }
 
@@ -3787,16 +3887,28 @@ body.drawer-open { overflow: hidden; }
     var root = turnEl(turn);
     if (!root) return;
     var old = root.querySelector(".synth");
+    var collab = root.querySelector(".collab");
+    if (!collab) return;
+
+    /* On garde le conteneur : le remplacer d'un coup faisait perdre
+       l'ancrage du défilement et la page sautait de plusieurs centaines de
+       pixels à l'instant où la synthèse démarre. */
+    var anchor = old ? old.getBoundingClientRect().top : 0;
     var fresh = buildSynth(turn);
     if (old) {
-      old.replaceWith(fresh);
+      old.classList.toggle("is-waiting", !turn.synth);
+      old.replaceChildren.apply(old, Array.prototype.slice.call(fresh.childNodes));
+      fresh = old;
     } else {
-      var collab = root.querySelector(".collab");
-      if (!collab) return;
       /* La réponse finale doit passer AVANT la liste des brouillons. */
       var before = collab.querySelector("[data-drafts-wrap]");
       if (before) collab.insertBefore(fresh, before);
       else collab.appendChild(fresh);
+    }
+    if (old && state.stick) {
+      var now = fresh.getBoundingClientRect().top;
+      var delta = now - anchor;
+      if (Math.abs(delta) > 2) window.scrollBy(0, delta);
     }
     updateSteps(turn);
     syncDraftsWrap(turn);
@@ -3860,13 +3972,29 @@ body.drawer-open { overflow: hidden; }
     }
   }
 
+  /* Défilement : on suit LA RÉPONSE, pas le bas de la page.
+     Avant, la page collait au bas du document — donc au bas des brouillons —
+     et la carte de réponse passait au-dessus de l'écran. On cale maintenant
+     le bas de la réponse à ~85 % de la hauteur visible : le texte pousse vers
+     le haut, comme dans une conversation. */
   function follow(force) {
     if (force) state.stick = true;
     if (!state.stick || !state.turns.length) return;
     if (follow.raf) return;
     follow.raf = requestAnimationFrame(function () {
       follow.raf = 0;
-      if (state.stick) window.scrollTo({ top: document.documentElement.scrollHeight, behavior: "auto" });
+      if (!state.stick) return;
+      var last = state.turns[state.turns.length - 1];
+      var root = last ? turnEl(last) : null;
+      var card = root ? root.querySelector(".synth") : null;
+      if (card) {
+        var r = card.getBoundingClientRect();
+        var target = window.innerHeight * 0.85;
+        var delta = r.bottom - target;
+        if (Math.abs(delta) > 4) window.scrollBy({ top: delta, behavior: "auto" });
+        return;
+      }
+      window.scrollTo({ top: document.documentElement.scrollHeight, behavior: "auto" });
     });
   }
 
@@ -5099,6 +5227,10 @@ body.drawer-open { overflow: hidden; }
 
     function flush() {
       frame = 0;
+      /* L'aperçu de la réponse lit d.content : il faut le tenir à jour,
+         sinon la carte reste vide pendant toute la consultation. */
+      d.content = raw;
+      syncPreview(turn);
       var root = turnEl(turn);
       if (!root) return;
       var body = root.querySelector('.draft[data-i="' + index + '"] .draft-body');
@@ -5351,7 +5483,7 @@ body.drawer-open { overflow: hidden; }
         degraded: mode === "paid" && !hasPaidAccess(),
         demo: soloModel ? !keyFor(soloModel.provider) : true,
         drafts: [],
-        synth: { key: keys.solo, status: "streaming", content: "", metrics: null, error: null, vote: null, solo: true },
+        synth: null,
         steps: { consult: "", synth: "" },
         creditsAfter: null,
         creditsUsed: null
@@ -5557,6 +5689,7 @@ body.drawer-open { overflow: hidden; }
       });
       turn.steps.consult = ok.length ? "done" : "error";
       updateSteps(turn);
+      paintSynth(turn);
 
       if (state.stopRequested) {
         turn.steps.synth = "";
