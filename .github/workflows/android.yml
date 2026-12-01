@@ -56,7 +56,23 @@ jobs:
             grep -nE "error:|e: |FAILURE|What went wrong" /tmp/gradle.log | head -30 || true
             echo "== journal complet (fin) =="
             tail -120 /tmp/gradle.log | sed 's/^/LOG| /'
+            echo "=== fichier des erreurs ==="
+            {
+              echo "# Erreurs de compilation"
+              grep -nE "error:|e: file|What went wrong" /tmp/gradle.log | head -30 || true
+              echo
+              echo "## Fin du journal"
+              tail -60 /tmp/gradle.log || true
+            } > /tmp/gradle-errors.txt
             exit 1
+
+      - name: Publier les erreurs de compilation
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: gradle-errors
+          path: /tmp/gradle-errors.txt
+          if-no-files-found: warn
           fi
           echo "== contenu =="
           unzip -l "$APK" | head -20
