@@ -46,6 +46,16 @@ jobs:
         run: |
           set -e
           APK=android/app/build/outputs/apk/debug/app-debug.apk
+          if [ ! -f "$APK" ]; then
+            echo "== APK absent, voici ce que Gradle a produit =="
+            find android -name "*.apk" -o -name "*.log" | head -20
+            ls -la android/app/build/outputs 2>/dev/null || true
+            echo "== derniere compilation =="
+            tail -80 /tmp/gradle.log || true
+            echo "== erreurs =="
+            grep -nE "error:|e: |FAILURE|What went wrong" /tmp/gradle.log | head -30 || true
+            exit 1
+          fi
           echo "== contenu =="
           unzip -l "$APK" | head -20
           echo "== page embarquee =="
