@@ -53,6 +53,11 @@ android {
 }
 
 dependencies {
+    /* Les bibliothèques AndroidX tirent des kotlin-stdlib-jdk7/jdk8 anciennes
+       qui dupliquent les classes du kotlin-stdlib récent. Le BOM aligne tout
+       le monde sur la même version : sans lui, checkDebugDuplicateClasses
+       échoue et aucun APK n'est produit. */
+    implementation platform("org.jetbrains.kotlin:kotlin-bom:1.9.24")
     implementation "androidx.webkit:webkit:1.11.0"
     /* Clés chiffrées par le système (Keystore), pas en clair dans le WebView. */
     implementation "androidx.security:security-crypto:1.1.0-alpha06"
