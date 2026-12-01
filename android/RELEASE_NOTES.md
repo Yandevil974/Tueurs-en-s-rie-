@@ -1,4 +1,4 @@
-## ARENA//X pour Android — version 1.5
+## ARENA//X pour Android — version 1.6
 
 APK autonome : l'interface complète est embarquée dans l'application, aucun serveur, aucun compte à créer pour l'ouvrir.
 
@@ -13,6 +13,24 @@ accepte la mise à jour, et tes clés, ton historique et tes réglages sont cons
 Désinstaller efface TOUT le dossier de l'application et il n'y a aucune récupération
 possible. Le message « désinstalle d'abord » des versions 1.2 et 1.3 était **faux** :
 la signature est stable depuis la 1.1, la mise à jour passe toute seule.
+
+**Nouveautés de la 1.6 — correction du blocage**
+- **L'application ne se bloque plus et ne se ferme plus.** La cause est trouvée :
+  une puce de liste vide (`- `) ou un titre vide (`##`) pendant que le modèle
+  écrit faisait tourner l'affichage en boucle infinie. Android, voyant
+  l'application ne plus répondre, la fermait au bout de quelques secondes.
+  C'est exactement le « ça cherche 10 secondes puis ça se ferme ».
+- **Moins de travail pour le téléphone.** L'écran n'est plus reconstruit en
+  entier à chaque mot reçu : seuls les nouveaux paragraphes sont ajoutés, et
+  le rythme de rafraîchissement s'adapte à la longueur du texte.
+- **Écran de secours.** Si le moteur d'affichage d'Android cède quand même
+  (très grosse réponse), l'application reste ouverte avec un bouton
+  « Recharger l'écran » : historique et clés intacts.
+  **Ne désinstalle jamais WebView** si Android le propose.
+- **Réponses très longues** : au-delà de 60 000 caractères, l'écran s'arrête
+  avec un message clair. Le texte complet reste dans l'historique.
+- **Erreur 403** : le message dit maintenant les deux causes possibles
+  (clé refusée ou plafond du jour atteint) au lieu de laisser une page brute.
 
 **Nouveautés de la 1.5**
 - **Plus de bandes blanches pendant la réponse.** Le texte s'affiche avec sa mise en

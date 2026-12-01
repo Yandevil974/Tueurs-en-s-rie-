@@ -735,6 +735,7 @@ dialog::backdrop { background: rgba(2, 3, 7, 0.7); -webkit-backdrop-filter: blur
 /* Un paragraphe vide dans le flux ne doit rien laisser passer : c'est lui qui
    produisait des bandes blanches entre deux morceaux de texte. */
 .md p:empty { display: none; margin: 0; }
+.cut-note { font-size: 12.5px; color: var(--faint); border-left: 2px solid var(--line); padding-left: 8px; }
 .md > br { display: none; }
 .md h1, .md h2, .md h3, .md h4 { margin: 1.05em 0 0.4em; line-height: 1.3; letter-spacing: -0.015em; font-weight: 720; }
 .md h1 { font-size: 1.3em; }
@@ -1811,8 +1812,10 @@ body.drawer-open { overflow: hidden; }
     s = s.replace(/\[([^\]]+)\]\((https?:\/\/[^\s)]+)\)/g, function (m, label, url) {
       return '<a href="' + url + '" target="_blank" rel="noopener noreferrer nofollow">' + label + "</a>";
     });
-    s = s.replace(/\*\*([^*\n]+)\*\*/g, "<strong>$1</strong>");
-    s = s.replace(/__([^_\n]+)__/g, "<strong>$1</strong>");
+    /* Gras : un seul motif non avide, sans retour en arriere possible.
+       L'ancienne version pouvait s'essouffler sur du texte très long. */
+    s = s.replace(/\*\*([^*]+?)\*\*/g, "<strong>$1</strong>");
+    s = s.replace(/__([^_]+?)__/g, "<strong>$1</strong>");
     s = s.replace(/~~([^~\n]+)~~/g, "<del>$1</del>");
     s = s.replace(/(^|[^*])\*([^*\n]+)\*/g, "$1<em>$2</em>");
     s = s.replace(/(^|[^_\w])_([^_\n]+)_(?![_\w])/g, "$1<em>$2</em>");
@@ -1914,7 +1917,10 @@ body.drawer-open { overflow: hidden; }
         flush();
         var items = [];
         while (i < lines.length) {
-          var um = lines[i].match(/^\s*[-*+]\s+(.+)$/);
+          var um = lines[i].match(/^\s*[-*+]\s+(.*)$/);
+          /* Une puce vide (ligne « - » seule) compte comme un élément vide :
+             avant, elle n'était pas consommée et la boucle ne finissait
+             jamais — l'application se bloquait puis Android la fermait. */
           if (!um) break;
           items.push(um[1]);
           i++;
@@ -1927,7 +1933,7 @@ body.drawer-open { overflow: hidden; }
         flush();
         var oitems = [];
         while (i < lines.length) {
-          var om = lines[i].match(/^\s*\d+[.)]\s+(.+)$/);
+          var om = lines[i].match(/^\s*\d+[.)]\s+(.*)$/);
           if (!om) break;
           oitems.push(om[1]);
           i++;
@@ -3110,8 +3116,9 @@ body.drawer-open { overflow: hidden; }
   ApiError.prototype = Object.create(Error.prototype);
   ApiError.prototype.constructor = ApiError;
 
-  function httpError(status, text) {
+  function httpError(status, text, type) {
     var detail = String(text || "");
+    var page = /html/i.test(String(type || "")) || /^\s*<(!doctype|html)/i.test(detail);
     try {
       var j = JSON.parse(text);
       var e = j.error || j;
@@ -3121,7 +3128,11 @@ body.drawer-open { overflow: hidden; }
     if (status === 401) msg = "Clé refusée (401). Vérifie-la dans les réglages.";
     else if (status === 402) msg = "Plafond ou crédit épuisé (402). Vois OpenRouter → Keys.";
     else if (status === 404) msg = "Modèle introuvable (404) : il a probablement été retiré du catalogue.";
-    else if (status === 403) msg = "Accès refusé (403) par le fournisseur.";
+    else if (status === 403) {
+      msg = page ?
+        "Refus (403) : soit la clé, soit le plafond du jour est atteint. Vérifie la clé, puis réessaie demain." :
+        "Accès refusé (403) par le fournisseur.";
+    }
     else if (status === 404) msg = "Modèle introuvable (404) : identifiant retiré.";
     else if (status === 429) msg = "Limite de débit (429). Réessaie dans un instant.";
     else if (status >= 500) msg = "Erreur du fournisseur (" + status + ").";
@@ -3689,8 +3700,98 @@ body.drawer-open { overflow: hidden; }
      - les listes et titres s'affichent tout de suite ;
      - les marqueurs non fermés (**gras, `code) ne laissent pas de symboles ;
      - un bloc de code ouvert est refermé à l'affichage. */
+  /* Affichage progressif d'un flux.
+     On découpe le texte en blocs (paragraphes, titres, listes...) et on
+     n'ajoute QUE les blocs nouveaux : ceux déjà affichés ne sont jamais
+     reconstruits. Le dernier bloc, encore incomplet, est le seul remplacé.
+     Reconstruction totale à chaque image = mémoire qui gonfle et moteur
+     d'affichage d'Android qui meurt sur les réponses longues. */
+  function mountStream(host) {
+    var doneHtml = 0;      /* nombre de blocs déjà posés */
+    var total = "";
+    var cut = false;
+    function blocksOf(text) {
+      /* Séparateur de blocs : ligne vide. Les blocs de code sont laissés
+         intacts même s'ils contiennent des lignes vides. */
+      var parts = [];
+      var buf = [];
+      var fenced = false;
+      var lines = String(text).split("\n");
+      for (var i = 0; i < lines.length; i++) {
+        var ln = lines[i];
+        if (/^\s*```/.test(ln)) fenced = !fenced;
+        if (!fenced && !ln.trim()) {
+          if (buf.length) { parts.push(buf.join("\n")); buf = []; }
+          continue;
+        }
+        buf.push(ln);
+      }
+      if (buf.length) parts.push(buf.join("\n"));
+      return parts;
+    }
+    function render() {
+      var t = total;
+      cut = false;
+      if (t.length > STREAM_PAINT_MAX) { t = t.slice(0, STREAM_PAINT_MAX); cut = true; }
+      var parts = blocksOf(t);
+      var stable = Math.max(0, parts.length - 1);   /* le dernier peut changer */
+      /* Tant qu'un bloc de code est ouvert, rien n'est stable : le texte
+         pourrait encore se refermer d'une façon différente. */
+      if ((t.match(/```/g) || []).length % 2) stable = 0;
+      for (var k = doneHtml; k < stable; k++) {
+        host.insertAdjacentHTML("beforeend", mdToHtml(parts[k]));
+      }
+      doneHtml = stable;
+      var tail = host.querySelector(".stream-tail");
+      if (!tail) {
+        tail = document.createElement("div");
+        tail.className = "stream-tail";
+        host.appendChild(tail);
+      }
+      tail.innerHTML = stable < parts.length ? mdStreamToHtml(parts.slice(stable).join("\n\n")) : "";
+      var note = host.querySelector(".cut-note");
+      if (cut && !note) {
+        host.insertAdjacentHTML("beforeend", '<p class="cut-note">Réponse très longue : l\'affichage ' +
+          's\'arrête ici pour ne pas saturer le téléphone. Le texte complet reste dans l\'historique.</p>');
+      } else if (!cut && note) {
+        note.remove();
+      }
+    }
+    return {
+      update: function (text) {
+        total = String(text || "");
+        try { render(); } catch (e) { host.textContent = total; }
+      },
+      finish: function (text) {
+        total = String(text || "");
+        doneHtml = 0;
+        host.innerHTML = "";
+        try { render(); } catch (e) { host.textContent = total; }
+        var tail = host.querySelector(".stream-tail");
+        if (tail) {
+          tail.className = "";
+          /* fusionne le dernier bloc dans le flux principal */
+          while (tail.firstChild) host.insertBefore(tail.firstChild, tail);
+          tail.remove();
+        }
+        host.classList.remove("streaming");
+      }
+    };
+  }
+
+  /* Une très longue réponse peut dépasser la mémoire du moteur d'affichage
+     d'Android (page blanche, puis fermeture). Au-delà de 60 000 caractères,
+     on n'affiche plus que le début : c'est déjà bien plus qu'un écran de
+     téléphone, et le texte complet reste dans l'historique. */
+  var STREAM_PAINT_MAX = 60000;
+  var streamTruncated = false;
   function mdStreamToHtml(raw) {
     var t = String(raw || "");
+    streamTruncated = false;
+    if (t.length > STREAM_PAINT_MAX) {
+      t = t.slice(0, STREAM_PAINT_MAX);
+      streamTruncated = true;
+    }
     /* Bloc de code non terminé : on ajoute la fermeture pour le rendu. */
     var fences = (t.match(/```/g) || []).length;
     if (fences % 2) t += "\n```";
@@ -3710,8 +3811,14 @@ body.drawer-open { overflow: hidden; }
     /* Dièses de titre pas encore suivis d'un mot : « ### » seul à l'écran
        pendant qu'un titre s'écrit. On les retire tant que le texte manque. */
     t = t.replace(/(^|\n)[ \t]{0,3}#{1,6}[ \t]*$/gm, "$1");
-    try { return mdToHtml(t); }
-    catch (e) { return "<p>" + esc(t).replace(/\n/g, "<br>") + "</p>"; }
+    var html;
+    try { html = mdToHtml(t); }
+    catch (e) { html = "<p>" + esc(t).replace(/\n/g, "<br>") + "</p>"; }
+    if (streamTruncated) {
+      html += '<p class="cut-note">Réponse très longue : l\'affichage s\'arrête ici pour ' +
+        'ne pas saturer le téléphone. Le texte complet est conservé dans l\'historique.</p>';
+    }
+    return html;
   }
 
   function plainMd(text) {
@@ -3835,6 +3942,14 @@ body.drawer-open { overflow: hidden; }
     return best;
   }
 
+  /* Un afficheur progressif par corps : il retient les blocs déjà posés, pour
+     ne pas reconstruire tout le HTML à chaque morceau reçu. */
+  var streamPainters = new WeakMap();
+  function painterFor(body) {
+    var p = streamPainters.get(body);
+    if (!p) { p = mountStream(body); streamPainters.set(body, p); }
+    return p;
+  }
   function paintSynthBody(body, turn) {
     var synth = turn.synth;
     if (!synth) {
@@ -3875,7 +3990,7 @@ body.drawer-open { overflow: hidden; }
           "Réflexion du synthétiseur… " + fmtInt(Math.round(synth.reasoningChars / 4)) + " tokens" : "";
         return;
       }
-      body.innerHTML = mdStreamToHtml(content);
+      painterFor(body).update(content);
       return;
     }
     body.className = "synth-body md";
@@ -3893,7 +4008,7 @@ body.drawer-open { overflow: hidden; }
       return;
     }
     if (synth.content) {
-      try { body.innerHTML = mdToHtml(synth.content); }
+      try { painterFor(body).finish(synth.content); }
       catch (e) { body.textContent = synth.content; }
     } else {
       body.textContent = "(pas de contenu)";
@@ -5164,7 +5279,7 @@ body.drawer-open { overflow: hidden; }
           var textePage = String(raw).replace(/<script[\s\S]*?<\/script>/gi, " ")
             .replace(/<style[\s\S]*?<\/style>/gi, " ").replace(/<[^>]*>/g, " ")
             .replace(/\s+/g, " ").trim().slice(0, 200);
-          throw new ApiError(httpError(res.status, "").message,
+          throw new ApiError(httpError(res.status, "", "text/html").message,
             "Le fournisseur a renvoyé une page web au lieu d'une réponse (" + res.status + "). " +
             "Modèle retiré, surcharge, ou blocage réseau. " + textePage, res.status);
         }
@@ -5580,14 +5695,20 @@ body.drawer-open { overflow: hidden; }
     var messages = soloMessages(turn, model);
     var timer = setTimeout(function () { timeout = true; try { ctrl.abort(); } catch (e) { /* ignore */ } }, 150000);
 
+    /* Pendant le flux, on ne redessine que toutes les 120 ms : le rendu
+       markdown complet à chaque image fatiguait le téléphone (l'interface
+       devenait lente puis se bloquait sur les réponses longues). */
+    var lastPaint = 0;
     function flush() {
       frame = 0;
+      lastPaint = performance.now();
       var root = turnEl(turn);
       if (!root) return;
       var body = root.querySelector(".synth-body");
       if (body) {
-        body.textContent = raw ? plainStream(raw) :
-          (turn.synth && turn.synth.reasoningChars ? "Réflexion… " + fmtInt(Math.round(turn.synth.reasoningChars / 4)) + " tokens" : "");
+        if (raw) body.innerHTML = mdStreamToHtml(raw);
+        else body.textContent = turn.synth && turn.synth.reasoningChars ?
+          "Réflexion… " + fmtInt(Math.round(turn.synth.reasoningChars / 4)) + " tokens" : "";
       }
       follow();
     }
@@ -5595,7 +5716,19 @@ body.drawer-open { overflow: hidden; }
       if (!text) return;
       if (!firstAt) firstAt = performance.now();
       raw += text;
-      if (!frame) frame = requestAnimationFrame(flush);
+      /* Une image déjà prévue suffit : le rendu lira `raw` à ce moment-là.
+         On ne planifie une nouvelle image que si le dernier rendu date de
+         plus de 120 ms, pour ne pas marteler le processeur du téléphone. */
+      if (frame) return;
+      var patience = raw.length > 45000 ? 800 : raw.length > 20000 ? 300 : 120;
+      var wait = patience - (performance.now() - lastPaint);
+      if (wait <= 0) {
+        frame = requestAnimationFrame(flush);
+      } else {
+        frame = setTimeout(function () {
+          frame = requestAnimationFrame(flush);
+        }, wait);
+      }
     }
     function onReasoning(text) {
       if (!text || raw || !turn.synth) return;
@@ -5679,8 +5812,10 @@ body.drawer-open { overflow: hidden; }
     /* streamAnswer() consolide le texte (reprises réseau comprises) : c'est
        sa version qui fait foi. raw ne sert qu'à l'affichage pendant le flux. */
 
+    var lastPaint = 0;
     function flush() {
       frame = 0;
+      lastPaint = performance.now();
       /* L'aperçu de la réponse lit d.content : il faut le tenir à jour,
          sinon la carte reste vide pendant toute la consultation. */
       d.content = raw;
@@ -5698,7 +5833,13 @@ body.drawer-open { overflow: hidden; }
       if (!text) return;
       if (!firstAt) firstAt = performance.now();
       raw += text;
-      if (!frame) frame = requestAnimationFrame(flush);
+      if (frame) return;
+      /* Un brouillon ne s'affiche pas au mot près : 250 ms suffisent, et
+         cela divise par trois le travail du moteur d'affichage. */
+      var wait = 250 - (performance.now() - lastPaint);
+      frame = wait <= 0 ? requestAnimationFrame(flush) : setTimeout(function () {
+        frame = requestAnimationFrame(flush);
+      }, wait);
     }
     function onReasoning(text) {
       if (!text || raw) return;
@@ -5792,14 +5933,24 @@ body.drawer-open { overflow: hidden; }
     var messages = synthMessages(turn, doneDrafts, model);
     var timer = setTimeout(function () { timeout = true; try { ctrl.abort(); } catch (e) { /* ignore */ } }, 150000);
 
+    var lastPaint = 0;
+    function attente() {
+      /* Plus le texte est long, plus on espace les rendus : 120 ms au début,
+         300 ms au-delà de 20 000 caractères, 800 ms au-delà de 45 000. */
+      if (raw.length > 45000) return 800;
+      if (raw.length > 20000) return 300;
+      return 120;
+    }
     function flush() {
       frame = 0;
+      lastPaint = performance.now();
       var root = turnEl(turn);
       if (!root) return;
       var body = root.querySelector(".synth-body");
       if (body) {
-        body.textContent = raw ? plainStream(raw) :
-          (turn.synth && turn.synth.reasoningChars ? "Réflexion du synthétiseur… " + fmtInt(Math.round(turn.synth.reasoningChars / 4)) + " tokens" : "");
+        if (raw) body.innerHTML = mdStreamToHtml(raw);
+        else body.textContent = turn.synth && turn.synth.reasoningChars ?
+          "Réflexion du synthétiseur… " + fmtInt(Math.round(turn.synth.reasoningChars / 4)) + " tokens" : "";
       }
       follow();
     }
@@ -5807,7 +5958,11 @@ body.drawer-open { overflow: hidden; }
       if (!text) return;
       if (!firstAt) firstAt = performance.now();
       raw += text;
-      if (!frame) frame = requestAnimationFrame(flush);
+      if (frame) return;
+      var wait = attente() - (performance.now() - lastPaint);
+      frame = wait <= 0 ? requestAnimationFrame(flush) : setTimeout(function () {
+        frame = requestAnimationFrame(flush);
+      }, wait);
     }
     function onReasoning(text) {
       if (!text || raw || !turn.synth) return;
@@ -6066,12 +6221,14 @@ body.drawer-open { overflow: hidden; }
     var full = base;
     var started = false;
 
+    var lastPaint = 0;
     function flush() {
       frame = 0;
+      lastPaint = performance.now();
       var root = turnEl(turn);
       if (!root) return;
       var body = root.querySelector(".synth-body");
-      if (body) body.textContent = plainStream(full);
+      if (body) body.innerHTML = mdStreamToHtml(full);
       follow();
     }
     function onDelta(t) {
@@ -6079,7 +6236,11 @@ body.drawer-open { overflow: hidden; }
       if (!firstAt) firstAt = performance.now();
       if (!started) { full = resumeJoin(full, t); started = true; }
       else full += t;
-      if (!frame) frame = requestAnimationFrame(flush);
+      if (frame) return;
+      var wait = 120 - (performance.now() - lastPaint);
+      frame = wait <= 0 ? requestAnimationFrame(flush) : setTimeout(function () {
+        frame = requestAnimationFrame(flush);
+      }, wait);
     }
 
     var prev = turn.synth.metrics || {};
@@ -7899,7 +8060,8 @@ body.drawer-open { overflow: hidden; }
     streamComplete: streamComplete, persistKeys: persistKeys, spendToday: spendToday,
     addSpend: addSpend, spendBlocked: spendBlocked, estimateRoundCost: estimateRoundCost,
     startTurn: startTurn, keysNotSaved: function () { return keysNotSaved; },
-    refreshCredits: refreshCredits, hasPaidAccess: hasPaidAccess, mdStreamToHtml: mdStreamToHtml
+    refreshCredits: refreshCredits, hasPaidAccess: hasPaidAccess, mdStreamToHtml: mdStreamToHtml,
+    mountStream: mountStream
   };
 })();
 

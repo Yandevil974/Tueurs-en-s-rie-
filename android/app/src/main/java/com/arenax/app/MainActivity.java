@@ -24,7 +24,12 @@ import android.webkit.WebSettings;
 import android.webkit.PermissionRequest;
 import android.webkit.WebView;
 import android.webkit.WebViewClient;
+import android.widget.Button;
+import android.widget.FrameLayout;
+import android.widget.LinearLayout;
+import android.widget.TextView;
 import android.widget.Toast;
+import android.view.Gravity;
 
 import androidx.core.content.ContextCompat;
 import androidx.webkit.WebViewAssetLoader;
@@ -52,6 +57,8 @@ public class MainActivity extends Activity {
     private static final int REQ_MIC = 1002;
 
     private WebView web;
+    private FrameLayout root;
+    private boolean crashed;
     private WebViewAssetLoader assetLoader;
     private ValueCallback<Uri[]> fileCallback;
     private final VoiceInput voiceIn = new VoiceInput(this);
@@ -60,9 +67,10 @@ public class MainActivity extends Activity {
 
     /** Exécute du JavaScript dans la page, sans casser si elle est absente. */
     private void runJs(final String code) {
-        if (web == null) return;
         runOnUiThread(() -> {
-            try { web.evaluateJavascript(code, null); } catch (Exception ignored) { }
+            WebView w = web;
+            if (w == null) return;
+            try { w.evaluateJavascript(code, null); } catch (Exception ignored) { }
         });
     }
 
@@ -153,6 +161,10 @@ public class MainActivity extends Activity {
 
         handleIntent(getIntent());
 
+        root = new FrameLayout(this);
+        root.setBackgroundColor(0xFF05060A);
+        setContentView(root);
+
         web = new WebView(this);
         web.setBackgroundColor(0xFF05060A);
 
@@ -169,6 +181,18 @@ public class MainActivity extends Activity {
         s.setUserAgentString(s.getUserAgentString() + " ArenaXApp/1.0");
 
         web.setWebViewClient(new WebViewClient() {
+            @Override
+            public boolean onRenderProcessGone(WebView view, android.webkit.RenderProcessGoneDetail detail) {
+                /* Le moteur de rendu Android a planté (mémoire insuffisante sur
+                   une très longue réponse). Sans cette méthode, Android ferme
+                   l'application : on la remplace par un écran de secours. */
+                crashed = true;
+                try { root.removeView(view); view.destroy(); } catch (Exception ignored) { }
+                web = null;
+                showCrashScreen(detail != null && detail.didCrash());
+                return true;
+            }
+
             @Override
             public WebResourceResponse shouldInterceptRequest(WebView view, WebResourceRequest request) {
                 return assetLoader.shouldInterceptRequest(request.getUrl());
@@ -270,9 +294,61 @@ public class MainActivity extends Activity {
         });
 
         web.addJavascriptInterface(new Bridge(), "ArenaAndroid");
-        setContentView(web);
+        root.addView(web, new FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT));
         web.loadUrl(START_URL);
     }
+
+    /** Écran de secours quand le moteur de rendu a planté : l'appli reste ouverte. */
+    private void showCrashScreen(final boolean crashed) {
+        if (isFinishing()) return;
+        root.removeAllViews();
+        LinearLayout box = new LinearLayout(this);
+        box.setOrientation(LinearLayout.VERTICAL);
+        box.setGravity(Gravity.CENTER);
+        box.setPadding(dp(28), dp(28), dp(28), dp(28));
+        box.setBackgroundColor(0xFF05060A);
+
+        TextView titre = new TextView(this);
+        titre.setText(crashed ? "L'affichage a été interrompu" : "L'affichage a manqué de mémoire");
+        titre.setTextColor(0xFFE8ECF5);
+        titre.setTextSize(20);
+        titre.setGravity(Gravity.CENTER);
+
+        TextView corps = new TextView(this);
+        corps.setText("Ton historique et tes clés sont intacts.\n\n" +
+                "C'est le moteur d'affichage d'Android qui a cédé sur une réponse trop longue, " +
+                "pas l'application. Recharge l'écran pour continuer.");
+        corps.setTextColor(0xFF9AA6BD);
+        corps.setTextSize(15);
+        corps.setGravity(Gravity.CENTER);
+        corps.setPadding(0, dp(14), 0, dp(22));
+
+        Button bouton = new Button(this);
+        bouton.setText("Recharger l'écran");
+        bouton.setOnClickListener(v -> recreate());
+
+        Button avis = new Button(this);
+        avis.setText("Un moteur d'affichage à jour évite ce plantage");
+        avis.setOnClickListener(v -> {
+            try {
+                startActivity(new Intent(android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                        Uri.parse("package:" + "com.google.android.webview")));
+            } catch (Exception e) {
+                try { startActivity(new Intent(android.provider.Settings.ACTION_SETTINGS)); }
+                catch (Exception ignored) { }
+            }
+        });
+
+        box.addView(titre);
+        box.addView(corps);
+        box.addView(bouton);
+        box.addView(avis);
+        root.addView(box, new FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT));
+    }
+
+    private int dp(int v) { return Math.round(v * getResources().getDisplayMetrics().density); }
 
     @Override
     public void onRequestPermissionsResult(int requestCode, String[] permissions, int[] grantResults) {

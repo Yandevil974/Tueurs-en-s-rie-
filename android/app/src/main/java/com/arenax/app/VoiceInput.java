@@ -20,22 +20,31 @@ import java.util.ArrayList;
  */
 final class VoiceInput {
 
+    /* Sur Android 12+, un contexte d'ACTIVITÉ fait planter createSpeechRecognizer()
+       quand l'activité n'est pas au premier plan. Le contexte d'application
+       fonctionne dans tous les cas ; seul le résultat doit revenir sur le fil
+       principal, ce que MainActivity fait déjà via runOnUiThread. */
+    private final android.content.Context context;
+
     interface Callback {
         /** @param text la transcription, ou "" en cas d'échec
          *  @param error message lisible, ou "" si tout va bien */
         void onResult(String text, String error, boolean finalResult);
     }
 
-    private final android.app.Activity activity;
     private SpeechRecognizer recognizer;
     private Callback callback;
 
     VoiceInput(android.app.Activity activity) {
-        this.activity = activity;
+        this.context = activity.getApplicationContext();
     }
 
     boolean available() {
-        return SpeechRecognizer.isRecognitionAvailable(activity);
+        try {
+            return SpeechRecognizer.isRecognitionAvailable(context);
+        } catch (Exception e) {
+            return false;
+        }
     }
 
     void start(final Callback cb) {
@@ -46,7 +55,7 @@ final class VoiceInput {
         }
         stop();
         try {
-            recognizer = SpeechRecognizer.createSpeechRecognizer(activity);
+            recognizer = SpeechRecognizer.createSpeechRecognizer(context);
         } catch (Exception e) {
             cb.onResult("", "Impossible de démarrer le micro : " + e.getMessage(), true);
             return;
