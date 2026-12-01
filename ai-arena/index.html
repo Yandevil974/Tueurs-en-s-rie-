@@ -996,6 +996,8 @@ body.drawer-open { overflow: hidden; }
   <symbol id="i-thumb-down" viewBox="0 0 24 24"><path d="M17 14V4h3a1 1 0 0 1 1 1v8a1 1 0 0 1-1 1h-3Zm0 0-4.2 6.3a1.6 1.6 0 0 1-2.9-1V15H5.6a2 2 0 0 1-2-2.4l1.3-6.6a2 2 0 0 1 2-1.6H17"/></symbol>
   <symbol id="i-history" viewBox="0 0 24 24"><path d="M3 12a9 9 0 1 0 3-6.7M3 4v5h5"/><path d="M12 7v5l3 2"/></symbol>
   <symbol id="i-menu" viewBox="0 0 24 24"><path d="M4 7h16M4 12h16M4 17h11"/></symbol>
+  <symbol id="i-mic" viewBox="0 0 24 24"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/></symbol>
+  <symbol id="i-speaker" viewBox="0 0 24 24"><path d="M4 9v6h4l5 4V5L8 9H4z"/><path d="M17 8.5a5 5 0 0 1 0 7"/></symbol>
   <symbol id="i-clip" viewBox="0 0 24 24"><path d="M20 11.5 12 19.5a5 5 0 0 1-7-7l8.2-8.2a3.3 3.3 0 0 1 4.7 4.7l-8.2 8.2a1.7 1.7 0 0 1-2.4-2.4l7.5-7.5"/></symbol>
   <symbol id="i-file" viewBox="0 0 24 24"><path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z"/><path d="M14 3v5h5"/></symbol>
   <symbol id="i-image" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="3"/><circle cx="8.6" cy="9.6" r="1.5"/><path d="m4 17.5 4.6-4.6 3.9 3.9 2.6-2.6L20 19"/></symbol>
@@ -1149,6 +1151,10 @@ body.drawer-open { overflow: hidden; }
       <label class="sr-only" for="prompt">Ta question</label>
       <textarea id="prompt" rows="1" maxlength="8000" placeholder="Pose ta question au panneau…"></textarea>
       <div class="composer-row">
+        <button class="attach-btn" id="micBtn" type="button" hidden
+                title="Dicter la question" aria-label="Dicter la question" aria-pressed="false">
+          <svg class="icon" aria-hidden="true"><use href="#i-mic"></use></svg>
+        </button>
         <button class="attach-btn" id="attachBtn" type="button" title="Joindre une photo ou un fichier texte" aria-label="Joindre une photo ou un fichier texte">
           <svg class="icon" aria-hidden="true"><use href="#i-clip"></use></svg>
         </button>
@@ -1641,6 +1647,7 @@ body.drawer-open { overflow: hidden; }
     stick: true,
     pending: { drafts: [], synth: null, solo: null, style: "collab", tab: "drafts", query: "", photo: false },
     github: { repo: "Yandevil974/Tueurs-en-s-rie-", branch: "main", path: "arena-x/sauvegarde.json", token: "", last: 0 },
+    summaries: {},          /* { [turnId]: { text, ts } } — mémoire longue repliée */
     ui: { openDrafts: new Set(), showDrafts: new Set() }
   };
 
@@ -2165,7 +2172,9 @@ body.drawer-open { overflow: hidden; }
     var free = mode === "free";
     /* Trois brouillons en premium : au-delà, la synthèse coûte plus qu'elle
        n'apporte (le quatrième appel est un doublon d'angle, facturé plein tarif). */
-    var drafts = bestModels(pool, free ? BEST_FREE_DRAFTS : BEST_PAID_DRAFTS, free ? 4 : 3, []);
+    /* 3 brouillons au lieu de 4 : le quatrième est presque toujours un
+       doublon d'angle, et chaque appel de plus allonge l'attente. */
+    var drafts = bestModels(pool, free ? BEST_FREE_DRAFTS : BEST_PAID_DRAFTS, 3, []);
     var synth = bestModels(pool, free ? BEST_FREE_SYNTH : BEST_PAID_SYNTH, 1, drafts)[0] ||
       drafts[0] || null;
     return {
@@ -2269,7 +2278,7 @@ body.drawer-open { overflow: hidden; }
     if (best.drafts.length) return best;
     /* Filet de sécurité : catalogue inhabituel, on retombe sur l'ordre de prix. */
     var ordered = rankModels(pools()[mode], mode === "free" ? FREE_ORDER : PAID_ORDER, byPrice);
-    var drafts = ordered.slice(0, Math.min(4, ordered.length)).map(function (m) { return m.key; });
+    var drafts = ordered.slice(0, Math.min(3, ordered.length)).map(function (m) { return m.key; });
     var synth = ordered.filter(function (m) { return drafts.indexOf(m.key) === -1; })[0] || ordered[0];
     return { drafts: drafts, synth: synth ? synth.key : null };
   }
@@ -2550,7 +2559,34 @@ body.drawer-open { overflow: hidden; }
     storageSet(localStorage, LS.settings, s);
   }
 
+  /* Le pont Android expose le coffre chiffré du téléphone (Keystore).
+     Sur le web, il n'existe pas : on retombe sur le stockage du navigateur. */
+  function nativeKeystore() {
+    var A = window.ArenaAndroid;
+    return A && typeof A.loadKeys === "function" && typeof A.saveKeys === "function" ? A : null;
+  }
+
+  function nativeKeysRead() {
+    var A = nativeKeystore();
+    if (!A) return null;
+    try {
+      var raw = A.loadKeys();
+      if (!raw) return {};
+      var obj = JSON.parse(raw);
+      return obj && typeof obj === "object" ? obj : {};
+    } catch (e) {
+      return null;   /* coffre illisible : on garde le stockage web */
+    }
+  }
+
   function loadKeys() {
+    var native = nativeKeysRead();
+    if (native) {
+      state.keys.openrouter = typeof native.openrouter === "string" ? native.openrouter : "";
+      state.keys.management = typeof native.management === "string" ? native.management : "";
+      state.keys.groq = typeof native.groq === "string" ? native.groq : "";
+      return;
+    }
     var local = storageGet(localStorage, LS.keys, null);
     var session = storageGet(sessionStorage, LS.keys, null);
     var raw = local || session || {};
@@ -2564,6 +2600,19 @@ body.drawer-open { overflow: hidden; }
       localStorage.removeItem(LS.keys);
       sessionStorage.removeItem(LS.keys);
     } catch (e) { /* ignore */ }
+    var A = nativeKeystore();
+    if (A) {
+      /* Sur Android, les clés ne vont plus dans le navigateur : elles sont
+         chiffrées par le système, illisibles pour une autre application. */
+      try {
+        A.saveKeys(JSON.stringify({
+          openrouter: state.keys.openrouter || "",
+          management: state.keys.management || "",
+          groq: state.keys.groq || ""
+        }));
+      } catch (e) { /* ignore */ }
+      return;
+    }
     if (!state.keys.openrouter && !state.keys.management && !state.keys.groq) return;
     storageSet(state.settings.remember ? localStorage : sessionStorage, LS.keys, state.keys);
   }
@@ -2642,8 +2691,10 @@ body.drawer-open { overflow: hidden; }
   }
 
   function turnForStore(t) {
+    var sm = state.summaries[t.id] || null;
     return {
       id: t.id, ts: t.ts, mode: t.mode, prompt: t.prompt, demo: t.demo, solo: !!t.solo, degraded: !!t.degraded,
+      summary: sm && typeof sm.text === "string" ? { text: sm.text, ts: sm.ts } : null,
       creditsAfter: t.creditsAfter, creditsUsed: t.creditsUsed, steps: t.steps,
       /* Aperçu seulement : l'image pleine définition reste en mémoire du tour,
          sinon 24 conversations feraient exploser le quota du navigateur. */
@@ -2724,6 +2775,14 @@ body.drawer-open { overflow: hidden; }
         });
       }).filter(Boolean);
       state.chats.sort(function (a, b) { return (b.updated || 0) - (a.updated || 0); });
+      state.summaries = {};
+      state.chats.forEach(function (c) {
+        (c.turns || []).forEach(function (t) {
+          if (t && t.summary && typeof t.summary.text === "string") {
+            state.summaries[t.id] = { text: t.summary.text, ts: Number(t.summary.ts) || 0 };
+          }
+        });
+      });
       var cur = findChat(box.current) || state.chats[0] || null;
       if (cur) {
         state.currentId = cur.id;
@@ -2820,6 +2879,8 @@ body.drawer-open { overflow: hidden; }
         drafts: cleanDrafts.slice(0, MAX_DRAFTS),
         synth: synth,
         solo: isSolo,
+        summary: t.summary && typeof t.summary.text === "string"
+          ? { text: t.summary.text.slice(0, SUMMARY_MAX_CHARS), ts: Number(t.summary.ts) || 0 } : null,
         demo: !!t.demo,
         creditsAfter: typeof t.creditsAfter === "number" ? t.creditsAfter : null,
         creditsUsed: typeof t.creditsUsed === "number" ? t.creditsUsed : null,
@@ -3689,6 +3750,17 @@ body.drawer-open { overflow: hidden; }
       again.title = turn.solo ? "Relancer la réponse" : "Relancer la synthèse";
       again.appendChild(iconEl("refresh"));
       actions.appendChild(again);
+      /* Le bouton n'apparaît que dans l'application Android (le web n'a pas
+         de voix hors ligne) ; speechOutputAvailable() répond sans erreur. */
+      if (window.ArenaAndroid && typeof window.ArenaAndroid.speak === "function") {
+        var say = elem("button", "icon-btn" + (speakingId === turn.id ? " on" : ""));
+        say.type = "button";
+        say.dataset.speakTurn = String(turn.id);
+        say.title = speakingId === turn.id ? "Arrêter la lecture" : "Lire la réponse à voix haute";
+        say.setAttribute("aria-pressed", speakingId === turn.id ? "true" : "false");
+        say.appendChild(iconEl("speaker"));
+        actions.appendChild(say);
+      }
     }
     foot.appendChild(actions);
   }
@@ -4690,7 +4762,9 @@ body.drawer-open { overflow: hidden; }
         text += chunk;
         onDelta(chunk);
       };
-      var r = await streamModel(model, msgs, signal, sink, onReasoning, floor);
+      var r = await streamWithNetworkRetry(function () {
+        return streamModel(model, msgs, signal, sink, onReasoning, floor);
+      }, signal);
       if (r) {
         usage = sumUsage(usage, r.usage);
         finish = r.finish;
@@ -4704,6 +4778,31 @@ body.drawer-open { overflow: hidden; }
       ]);
     }
     return { text: text, usage: usage, finish: finish, resumes: resumes };
+  }
+
+  /* Coupure réseau : sur un téléphone, c'est fréquent et ce n'est pas une
+     erreur du modèle. On réessaie le même appel, deux fois, avec une attente
+     croissante, au lieu de perdre la réponse en cours. */
+  var NET_RETRY_MAX = 2;
+
+  function isNetworkError(e) {
+    if (!e) return false;
+    if (e.name === "AbortError") return false;
+    if (e.status === 0) return true;             /* ApiError réseau / CORS */
+    var m = String(e.message || "");
+    return /network|connexion|fetch|offline|réseau|reseau|timeout|failed/i.test(m);
+  }
+
+  async function streamWithNetworkRetry(fn, signal, attempt) {
+    attempt = attempt || 0;
+    try {
+      return await fn();
+    } catch (e) {
+      if (signal && signal.aborted) throw e;
+      if (attempt >= NET_RETRY_MAX || !isNetworkError(e)) throw e;
+      await sleepAbortable(1200 * (attempt + 1), signal);
+      return streamWithNetworkRetry(fn, signal, attempt + 1);
+    }
   }
 
   async function streamModel(model, messages, signal, onDelta, onReasoning, floor) {
@@ -5026,6 +5125,67 @@ body.drawer-open { overflow: hidden; }
     return best ? best.content : "";
   }
 
+  /* ── Mémoire longue par résumé ──────────────────────────────────────────
+     Garder tous les tours ferait exploser la limite de tokens. On garde donc
+     les 4 derniers en clair, et tout ce qui précède est replié dans une note
+     de contexte produite une seule fois, puis réutilisée (state.summaries).
+     Coût : un appel court par tranche de 4 échanges — en gratuit, 0 $. */
+  var SUMMARY_AFTER = 4;      /* tours récents gardés en clair (synthèse) */
+  var SUMMARY_MIN_TURNS = 6;  /* en dessous, résumer ne sert à rien */
+  var SUMMARY_MAX_CHARS = 900;
+
+  function summaryFor(turnId) {
+    return state.summaries[turnId] || null;
+  }
+
+  function turnsToSummarize(turnId) {
+    var past = state.turns.filter(function (t) { return t.id < turnId; });
+    if (past.length <= SUMMARY_MIN_TURNS) return [];
+    /* Tout ce qui précède la fenêtre récente, sans les tours déjà résumés. */
+    var cut = past.length - SUMMARY_AFTER;
+    return past.slice(0, Math.max(0, cut)).filter(function (t) {
+      return turnAnswer(t).trim() && !state.summaries[t.id];
+    });
+  }
+
+  function summaryNote(turnId) {
+    var past = state.turns.filter(function (t) { return t.id < turnId; });
+    var note = null;
+    past.forEach(function (t) {
+      var sm = state.summaries[t.id];
+      if (sm && typeof sm.text === "string" && sm.text.trim()) note = sm;
+    });
+    return note ? "RÉSUMÉ DE LA CONVERSATION AVANT CE POINT :\n" + note.text : "";
+  }
+
+  /* Demande un résumé et le range sur le dernier tour concerné. */
+  async function summarizeOlderTurns(turn) {
+    var pending = turnsToSummarize(turn.id);
+    if (!pending.length) return;
+    var model = bestModels(pools()[turn.mode], turn.mode === "free" ? BEST_FREE_SYNTH : BEST_PAID_SYNTH, 1, [])[0];
+    if (!model || !keyFor(model.provider)) return;
+    var previous = summaryNote(turn.id);
+    var body = pending.map(function (t) {
+      return "Q: " + clip(String(t.prompt || "").trim(), 400) + "\nR: " + clip(turnAnswer(t).trim(), 700);
+    }).join("\n\n");
+    var messages = [
+      { role: "system", content: "Tu résumes une conversation pour garder le contexte utile. Sois factuel, dense, sans commentaire." },
+      { role: "user", content: (previous ? previous + "\n\n" : "") +
+        "Tours à replier :\n" + body +
+        "\n\nRédige un résumé de 5 à 8 lignes : les sujets traités, les décisions prises, " +
+        "les noms, chiffres et conclusions à retenir. Pas de formule d'introduction." }
+    ];
+    try {
+      var out = await streamModel(model, messages, new AbortController().signal, function () {}, null);
+      var text = (out && out.text ? out.text : "").trim();
+      if (!text) return;
+      state.summaries[pending[pending.length - 1].id] = { text: text.slice(0, SUMMARY_MAX_CHARS), ts: Date.now() };
+      persistChat();
+    } catch (e) {
+      /* Un résumé manquant n'empêche pas de répondre. */
+    }
+  }
+
   function historyMessages(turn, kind) {
     var maxTurns = kind === "synth" ? HISTORY_SYNTH_TURNS : HISTORY_DRAFTS_TURNS;
     var aChars = kind === "synth" ? HISTORY_SYNTH_A_CHARS : HISTORY_DRAFTS_A_CHARS;
@@ -5048,7 +5208,8 @@ body.drawer-open { overflow: hidden; }
   }
 
   function draftMessages(turn, model) {
-    return [{ role: "system", content: DRAFT_SYSTEM }]
+    var note = summaryNote(turn.id);
+    return [{ role: "system", content: DRAFT_SYSTEM + (note ? "\n\n" + note : "") }]
       .concat(historyMessages(turn, "drafts"))
       .concat([{ role: "user", content: withImages(turn.prompt + fileBlock(turn), turn, model) }]);
   }
@@ -5067,7 +5228,8 @@ body.drawer-open { overflow: hidden; }
       "\n\nRédige maintenant la réponse finale. Corrige les erreurs factuelles, fusionne les apports, " +
       "supprime les redites et les mentions des modèles. Réponds directement, en Markdown.";
     var system = (state.settings.system || "").trim() || DEFAULT_SYSTEM;
-    return [{ role: "system", content: system }]
+    var note = summaryNote(turn.id);
+    return [{ role: "system", content: system + (note ? "\n\n" + note : "") }]
       .concat(hist)
       .concat([{ role: "user", content: withImages(user, turn, model) }]);
   }
@@ -5076,7 +5238,8 @@ body.drawer-open { overflow: hidden; }
 
   function soloMessages(turn, model) {
     var system = (state.settings.system || "").trim() || SOLO_SYSTEM;
-    return [{ role: "system", content: system }]
+    var note = summaryNote(turn.id);
+    return [{ role: "system", content: system + (note ? "\n\n" + note : "") }]
       .concat(historyMessages(turn, "synth"))
       .concat([{ role: "user", content: withImages(turn.prompt + fileBlock(turn), turn, model) }]);
   }
@@ -5702,6 +5865,8 @@ body.drawer-open { overflow: hidden; }
         updateSteps(turn);
         announce("Synthèse en cours.");
         await runSynth(turn);
+        /* Après la réponse : replier les vieux tours, sans bloquer l'utilisateur. */
+        setTimeout(function () { summarizeOlderTurns(turn); }, 400);
       } else {
         turn.steps.synth = "error";
         updateSteps(turn);
@@ -6003,6 +6168,7 @@ body.drawer-open { overflow: hidden; }
 
   function newChat() {
     if (state.streaming) { showToast("Attends la fin de la manche avant d'ouvrir une autre conversation."); return; }
+    state.summaries = {};
     if (state.turns.length) persistChat();
     state.controllers.forEach(function (c) { try { c.abort(); } catch (e) { /* ignore */ } });
     state.controllers.clear();
@@ -6356,9 +6522,302 @@ body.drawer-open { overflow: hidden; }
     });
   }
 
+  /* ── Dictée ────────────────────────────────────────────────────────────
+     Deux chemins, essayés dans cet ordre :
+     1. le micro natif Android (SpeechRecognizer) — instantané, hors ligne ;
+     2. l'enregistrement audio envoyé à Whisper chez Groq — gratuit, 2 000
+        requêtes par jour, mais il faut la clé Groq.
+     Sur ordinateur, la dictée du navigateur prend le relais si elle existe. */
+  var dict = { active: false, mode: null, startedAt: 0, base: "", timer: null, spoken: "" };
+
+  /* Le HTML n'est exposé qu'une fois la page chargée : sans cette variable,
+     le bouton restait caché même avec le pont Android (course au démarrage). */
+  var axReady = false;
+
+  function dictationAvailable() {
+    if (!axReady) return false;
+    var A = window.ArenaAndroid;
+    if (A && typeof A.speechAvailable === "function" && A.speechAvailable()) return true;
+    if (navigator.mediaDevices && navigator.mediaDevices.getUserMedia && state.keys.groq) return true;
+    return !!(window.SpeechRecognition || window.webkitSpeechRecognition);
+  }
+
+  function refreshMicBtn() {
+    if (!el.micBtn) return;
+    el.micBtn.hidden = !dictationAvailable();
+    el.micBtn.classList.toggle("rec", dict.active);
+    el.micBtn.setAttribute("aria-pressed", dict.active ? "true" : "false");
+  }
+
+  function dictStart() {
+    if (dict.active) { dictStop(); return; }
+    dict.base = el.prompt.value.trim();
+    dict.startedAt = Date.now();
+    var A = window.ArenaAndroid;
+    if (A && typeof A.speechAvailable === "function" && A.speechAvailable()) {
+      dict.mode = "native";
+      dict.active = true;
+      refreshMicBtn();
+      /* Le Java demande l'autorisation par une fenêtre système, asynchrone :
+         startListening juste après échouerait sans micro. */
+      try {
+        if (typeof A.ensureMicPermission === "function" && !A.ensureMicPermission()) {
+          showToast("Autorise le micro, puis appuie de nouveau sur le bouton.", "ok");
+          dict.active = false;
+          refreshMicBtn();
+          return;
+        }
+        A.startListening("fr-FR");
+      } catch (e) {
+        dict.active = false; refreshMicBtn();
+        showToast("Le micro du téléphone n'a pas démarré.", "warn");
+      }
+      return;
+    }
+    var SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+    if (SR) {
+      dict.mode = "web";
+      dict.active = true;
+      refreshMicBtn();
+      try {
+        var rec = new SR();
+        rec.lang = "fr-FR";
+        rec.interimResults = true;
+        rec.continuous = false;
+        dict.rec = rec;
+        rec.onresult = function (ev) {
+          var txt = "";
+          for (var i = 0; i < ev.results.length; i++) txt += ev.results[i][0].transcript;
+          applyDictation(txt.trim(), false);
+        };
+        rec.onerror = function () {
+          dict.active = false; refreshMicBtn();
+          showToast("Dictée interrompue. Tu peux réessayer.", "warn");
+        };
+        rec.onend = function () { dict.active = false; refreshMicBtn(); };
+        rec.start();
+      } catch (e) {
+        dict.active = false; refreshMicBtn();
+      }
+      return;
+    }
+    if (state.keys.groq) { dictStartWhisper(); return; }
+    showToast("Dictée indisponible : ajoute une clé Groq dans les réglages.", "warn");
+  }
+
+  function dictStop() {
+    var A = window.ArenaAndroid;
+    try { if (A && typeof A.stopListening === "function") A.stopListening(); } catch (e) { /* ignore */ }
+    try { if (dict.rec) dict.rec.stop(); } catch (e) { /* ignore */ }
+    if (dict.recorder) stopWhisperRecording();
+    dict.active = false;
+    refreshMicBtn();
+  }
+
+  /* Le texte dicté s'ajoute à ce qui était déjà écrit, sans écraser. */
+  function applyDictation(text, final) {
+    if (!text) return;
+    /* Les résultats partiels remplacent la dictée en cours ; le texte déjà
+       écrit avant d'appuyer sur le micro reste devant. */
+    if (dict.spoken !== text) {
+      dict.spoken = text;
+      var merged = (dict.base ? dict.base + " " : "") + text;
+      el.prompt.value = merged.slice(0, 8000);
+      el.prompt.dispatchEvent(new Event("input", { bubbles: true }));
+    }
+    if (final) {
+      dict.active = false;
+      dict.spoken = "";
+      refreshMicBtn();
+      el.prompt.focus();
+    }
+  }
+
+  /* ── Repli Whisper (Groq) ────────────────────────────────────────────── */
+  function dictStartWhisper() {
+    if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+      showToast("Ce navigateur ne peut pas enregistrer l'audio.", "warn");
+      return;
+    }
+    navigator.mediaDevices.getUserMedia({ audio: true }).then(function (stream) {
+      var types = ["audio/webm;codecs=opus", "audio/webm", "audio/mp4", ""];
+      var mime = "";
+      for (var i = 0; i < types.length; i++) {
+        if (!types[i] || (window.MediaRecorder && MediaRecorder.isTypeSupported(types[i]))) { mime = types[i]; break; }
+      }
+      var rec = new MediaRecorder(stream, mime ? { mimeType: mime } : undefined);
+      var chunks = [];
+      dict.recorder = rec;
+      dict.stream = stream;
+      dict.mode = "whisper";
+      dict.active = true;
+      refreshMicBtn();
+      rec.ondataavailable = function (e) { if (e.data && e.data.size) chunks.push(e.data); };
+      rec.onstop = function () {
+        stream.getTracks().forEach(function (t) { t.stop(); });
+        var blob = new Blob(chunks, { type: mime || "audio/webm" });
+        dict.recorder = null;
+        dict.stream = null;
+        if (blob.size < 1200) { showToast("Enregistrement trop court.", "warn"); return; }
+        transcribeWhisper(blob);
+      };
+      rec.start();
+      /* 60 s maximum : au-delà, Whisper reste gratuit mais l'attente devient pénible. */
+      dict.timer = setTimeout(function () { if (dict.recorder) stopWhisperRecording(); }, 60000);
+    }).catch(function () {
+      showToast("Micro refusé. Autorise l'accès dans les réglages du téléphone.", "warn");
+    });
+  }
+
+  function stopWhisperRecording() {
+    if (dict.timer) { clearTimeout(dict.timer); dict.timer = null; }
+    if (dict.recorder && dict.recorder.state !== "inactive") dict.recorder.stop();
+  }
+
+  function transcribeWhisper(blob) {
+    if (!state.keys.groq) { showToast("Clé Groq manquante pour la transcription.", "warn"); return; }
+    var ext = /mp4/.test(blob.type) ? "m4a" : "webm";
+    var fd = new FormData();
+    fd.append("file", blob, "dictee." + ext);
+    fd.append("model", "whisper-large-v3-turbo");
+    fd.append("language", "fr");
+    fd.append("response_format", "json");
+    showToast("Transcription en cours…", "ok");
+    fetch("https://api.groq.com/openai/v1/audio/transcriptions", {
+      method: "POST",
+      headers: { Authorization: "Bearer " + state.keys.groq },
+      body: fd
+    }).then(function (r) {
+      if (!r.ok) throw new Error("HTTP " + r.status);
+      return r.json();
+    }).then(function (j) {
+      var text = String((j && j.text) || "").trim();
+      if (!text) { showToast("Rien n'a été compris, réessaie en parlant plus près.", "warn"); return; }
+      applyDictation(text, true);
+      showToast("Dictée transcrite.", "ok");
+    }).catch(function (e) {
+      dict.active = false;
+      refreshMicBtn();
+      showToast("Transcription impossible (" + e.message + ").", "err");
+    });
+  }
+
+  /* Le Java appelle ces fonctions depuis le fil WebView. On les expose
+     toujours (même sur le web, sans effet) pour éviter un trou dans le pont. */
+  /* Contrat du Java : onSpeech(text, error, final).
+     - préparation : text="", error="", final=false → rien à écrire ;
+     - résultat partiel : text rempli, final=false → on remplace la dictée ;
+     - résultat final : final=true → on garde le texte et on rend la main ;
+     - erreur : error rempli, final=true. */
+  window.__axOnSpeech = function (text, error, final) {
+    if (error) {
+      dict.active = false;
+      refreshMicBtn();
+      if (error !== "silence") showToast("Dictée : " + error, "warn");
+      return;
+    }
+    text = String(text || "").trim();
+    if (!text) return;
+    applyDictation(text, !!final);
+  };
+  /* Début de la LECTURE vocale (réponse lue à voix haute). */
+  window.__axOnSpeechStart = function () { /* rien à faire côté interface */ };
+  window.__axOnSpeechEnd = function () {
+    /* Fin de la DICTÉE (l'écoute), pas de la lecture vocale. */
+    dict.active = false;
+    refreshMicBtn();
+  };
+  window.__axSharedText = function (text) {
+    handleSharedText(String(text || ""));
+  };
+  window.__axNewQuestion = function () {
+    if (state.streaming) { showToast("Attends la fin de la manche en cours."); return; }
+    newChat();
+    setTimeout(focusPrompt, 300);
+  };
+
+  /* Texte partagé depuis une autre application (« Partager vers Arena X »). */
+  function handleSharedText(text) {
+    text = text.trim().slice(0, 8000);
+    if (!text) return;
+    if (state.turns.length && !state.streaming) persistChat();
+    if (state.streaming) {
+      /* Une manche tourne : on range le texte dans le champ, sans l'envoyer. */
+      el.prompt.value = text;
+      el.prompt.dispatchEvent(new Event("input", { bubbles: true }));
+      showToast("Texte reçu pendant une réponse : il est prêt à envoyer.", "ok");
+      return;
+    }
+    newChat();
+    el.prompt.value = text;
+    el.prompt.dispatchEvent(new Event("input", { bubbles: true }));
+    showToast("Texte partagé importé.", "ok");
+    setTimeout(focusPrompt, 250);
+  }
+
+  /* ── Lecture à voix haute de la réponse finale ──────────────────────── */
+  var speakingId = null;
+
+  function speechOutputAvailable() {
+    var A = window.ArenaAndroid;
+    if (A && typeof A.speechOutputAvailable === "function") return A.speechOutputAvailable();
+    return false;
+  }
+
+  function speechTextFor(turn) {
+    var text = turnAnswer(turn).trim();
+    if (!text) return "";
+    return text.replace(/```[\s\S]*?```/g, " (bloc de code omis) ").replace(/[#*_>`]/g, "").slice(0, 6000);
+  }
+
+  function refreshSpeechBtns() {
+    /* Redessine le fil pour faire apparaître (ou disparaître) le bouton
+       d'écoute selon que l'application Android est là. */
+    if (typeof renderThread === "function" && state.turns.length) renderThread();
+  }
+
+  function toggleSpeak(turn) {
+    var A = window.ArenaAndroid;
+    if (!A || typeof A.speak !== "function") {
+      showToast("La lecture vocale n'existe que dans l'application Android.", "warn");
+      return;
+    }
+    if (speakingId === turn.id) {
+      /* stopSpeaking() déclenche __axOnSpeechDone, qui remet le bouton ; on le
+         fait aussi ici au cas où le moteur ne rappelle pas. */
+      speakingId = null;
+      renderThread();
+      try { A.stopSpeaking(); } catch (e) { /* ignore */ }
+      return;
+    }
+    var text = speechTextFor(turn);
+    if (!text) return;
+    speakingId = turn.id;
+    renderThread();
+    try { A.speak(text, "fr-FR"); } catch (e) {
+      speakingId = null;
+      renderThread();
+    }
+  }
+
+  window.__axOnSpeechDone = function (interrupted) {
+    if (!speakingId) return;
+    speakingId = null;
+    renderThread();
+    if (interrupted) showToast("Lecture arrêtée.", "ok");
+  };
+
+  function clearKeysNative() {
+    var A = nativeKeystore();
+    if (!A || typeof A.clearKeys !== "function") return;
+    try { A.clearKeys(); } catch (e) { /* ignore */ }
+  }
+
   function clearKeys() {
-    if (!window.confirm("Effacer les trois clés de ce navigateur ?")) return;
+    var where = nativeKeystore() ? "ce téléphone" : "ce navigateur";
+    if (!window.confirm("Effacer les trois clés de " + where + " ?")) return;
     state.keys = { openrouter: "", management: "", groq: "" };
+    clearKeysNative();
     state.credits = null;
     el.orKey.value = "";
     el.mgmtKey.value = "";
@@ -6622,6 +7081,7 @@ body.drawer-open { overflow: hidden; }
     el.newBtn = $("#newBtn");
     el.attachRow = $("#attachRow");
     el.attachBtn = $("#attachBtn");
+    el.micBtn = $("#micBtn");
     el.attachInput = $("#attachInput");
     el.menuBtn = $("#menuBtn");
     el.drawer = $("#drawer");
@@ -6758,6 +7218,10 @@ body.drawer-open { overflow: hidden; }
     });
     if (el.attachBtn && el.attachInput) {
       el.attachBtn.addEventListener("click", function () { el.attachInput.click(); });
+      if (el.micBtn) el.micBtn.addEventListener("click", dictStart);
+      axReady = true;
+      refreshMicBtn();
+      refreshSpeechBtns();
       el.attachInput.addEventListener("change", function () { addFiles(el.attachInput.files); });
     }
     /* Coller une capture d'écran ou glisser une photo sur la zone d'écriture. */
@@ -6836,6 +7300,12 @@ body.drawer-open { overflow: hidden; }
       }
       var retry = e.target.closest("[data-retry-synth]");
       if (retry) { retrySynth(Number(retry.dataset.retrySynth)); return; }
+      var say = e.target.closest("[data-speak-turn]");
+      if (say) {
+        var st = state.turns.filter(function (t) { return String(t.id) === say.dataset.speakTurn; })[0];
+        if (st) toggleSpeak(st);
+        return;
+      }
       var cont = e.target.closest("[data-continue-synth]");
       if (cont) { continueAnswer(Number(cont.dataset.continueSynth)); return; }
       var retryRound = e.target.closest("[data-retry-turn]");
@@ -7074,6 +7544,15 @@ body.drawer-open { overflow: hidden; }
 
   if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", init);
   else init();
+  /* Point d'entrée de test (console du navigateur, vérifications automatiques).
+     Ne change rien au fonctionnement : ces fonctions existent déjà. */
+  window.__ax = {
+    state: state, loadKeys: loadKeys, persistKeys: persistKeys, dictStart: dictStart,
+    bestPanel: bestPanel, defaultPanel: defaultPanel, summarizeOlderTurns: summarizeOlderTurns,
+    summaryNote: summaryNote, streamWithNetworkRetry: streamWithNetworkRetry,
+    isNetworkError: isNetworkError, newChat: newChat, handleSharedText: handleSharedText,
+    turnAnswer: turnAnswer, ensurePanels: ensurePanels, renderThread: renderThread, state: state
+  };
 })();
 
 </script>

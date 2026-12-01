@@ -259,11 +259,13 @@ public class MainActivity extends Activity {
 
         voiceOut = new VoiceOutput(this);
         voiceOut.setCallback(new VoiceOutput.Callback() {
+            /* Fin de la LECTURE : nom distinct de la fin de dictée, sinon le
+               champ de saisie se retrouvait déverrouillé au mauvais moment. */
             @Override public void onDone(String id, boolean interrupted) {
-                runJs("window.__axOnSpeechEnd && window.__axOnSpeechEnd(" + jsStr(id) + "," + interrupted + ")");
+                runJs("window.__axOnSpeechDone && window.__axOnSpeechDone(" + interrupted + ")");
             }
             @Override public void onStart() {
-                runJs("window.__axOnSpeechStart && window.__axOnSpeechStart()");
+                /* Rien à signaler : le bouton est déjà passé en « arrêter ». */
             }
         });
 

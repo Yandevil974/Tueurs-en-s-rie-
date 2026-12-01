@@ -28,6 +28,10 @@ final class VoiceOutput implements TextToSpeech.OnInitListener {
     private boolean initFailed = false;
     private Callback callback;
     private String lang = "fr-FR";
+    /* Une seule annonce de fin par lecture : le moteur appelle onDone pour
+       CHAQUE morceau, ce qui rendait le bouton « arrêter » incohérent. */
+    private final java.util.Set<String> pending = new java.util.HashSet<>();
+    private boolean active = false;
 
     VoiceOutput(Context ctx) {
         tts = new TextToSpeech(ctx.getApplicationContext(), this);
@@ -44,12 +48,15 @@ final class VoiceOutput implements TextToSpeech.OnInitListener {
                 tts.setPitch(1.0f);
             } catch (Exception ignored) { }
             tts.setOnUtteranceProgressListener(new UtteranceProgressListener() {
-                @Override public void onStart(String id) { if (callback != null) callback.onStart(); }
-                @Override public void onDone(String id) { if (callback != null) callback.onDone(id, false); }
-                @Override public void onError(String id) { if (callback != null) callback.onDone(id, false); }
-                @Override public void onStop(String id, boolean interrupted) {
-                    if (callback != null) callback.onDone(id, interrupted);
+                @Override public void onStart(String id) {
+                    if (!active) {
+                        active = true;
+                        if (callback != null) callback.onStart();
+                    }
                 }
+                @Override public void onDone(String id) { chunkDone(id, false); }
+                @Override public void onError(String id) { chunkDone(id, true); }
+                @Override public void onStop(String id, boolean interrupted) { chunkDone(id, interrupted); }
             });
         }
     }
@@ -73,6 +80,15 @@ final class VoiceOutput implements TextToSpeech.OnInitListener {
      * tronquent au-delà de 4 000 caractères, et la découpe rend l'interruption
      * plus rapide.
      */
+    private void chunkDone(String id, boolean error) {
+        if (id != null) pending.remove(id);
+        if (error) pending.clear();
+        if (!pending.isEmpty()) return;   /* il reste des morceaux à lire */
+        if (!active) return;
+        active = false;
+        if (callback != null) callback.onDone(id, false);
+    }
+
     void speak(String text) {
         if (!ready || text == null) return;
         String clean = text.trim();
@@ -86,15 +102,21 @@ final class VoiceOutput implements TextToSpeech.OnInitListener {
                 if (cut > start + 200) end = cut + 1;
             }
             String chunk = clean.substring(start, end);
-            tts.speak(chunk, TextToSpeech.QUEUE_ADD, null, UUID.randomUUID().toString());
+            String uid = UUID.randomUUID().toString();
+            pending.add(uid);
+            tts.speak(chunk, TextToSpeech.QUEUE_ADD, null, uid);
             start = end;
         }
     }
 
     void stop() {
+        pending.clear();
+        boolean was = active;
+        active = false;
         if (tts != null) {
             try { tts.stop(); } catch (Exception ignored) { }
         }
+        if (was && callback != null) callback.onDone(null, true);
     }
 
     void shutdown() {
