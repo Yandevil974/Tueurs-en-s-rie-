@@ -11,8 +11,8 @@ android {
         minSdk 26
         targetSdk 34
         /* À incrémenter à chaque publication : Android refuse un « downgrade ». */
-        versionCode 2
-        versionName "1.1"
+        versionCode 3
+        versionName "1.2"
     }
 
     /* Clé de signature STABLE, versionnée avec le projet.
@@ -54,6 +54,10 @@ android {
 
 dependencies {
     implementation "androidx.webkit:webkit:1.11.0"
+    /* Clés chiffrées par le système (Keystore), pas en clair dans le WebView. */
+    implementation "androidx.security:security-crypto:1.1.0-alpha06"
+    /* Micro natif, puisque le WebView Android n'expose pas Web Speech. */
+    implementation "androidx.activity:activity:1.8.2"
 }
 
 /* Une seule source de vérité : l'application web vit dans ../ai-arena/index.html.
