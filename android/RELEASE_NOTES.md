@@ -1,4 +1,4 @@
-## ARENA//X pour Android — version 1.2
+## ARENA//X pour Android — version 1.3
 
 APK autonome : l'interface complète est embarquée dans l'application, aucun serveur, aucun compte à créer pour l'ouvrir.
 
@@ -14,6 +14,17 @@ Android refuse de les mettre à jour (signatures différentes). Cette version ut
 clé **stable**, donc **toutes les mises à jour suivantes s'installeront par-dessus**,
 sans désinstallation. Avant de désinstaller, pense à faire une sauvegarde
 (⚙ → Sauvegarde GitHub) : la clé Groq, elle, devra être ressaisie.
+
+**Nouveautés de la 1.3 — correctifs importants**
+- **Clés qui ne restaient pas enregistrées** : corrigé. Un refus du coffre chiffré
+  affiche désormais un message au lieu d'échouer en silence. Une sauvegarde Android
+  restaurée (`allowBackup`) pouvait aussi rendre le coffre illisible : désactivé.
+- **Récupération automatique** : une clé restée dans l'ancien stockage est reprise au
+  premier lancement et mise dans le coffre chiffré.
+- **Garde-fou anti-dépense** : plafond quotidien réglable, **1 $ par jour par défaut**.
+  Le mode Gratuit reste toujours disponible, même plafond atteint.
+- **Estimation avant le Premium** : « une manche ≈ 0,04 $ », calculée sur les tarifs réels.
+- **Alerte à 80 %** du plafond, puis blocage avec message clair.
 
 **Nouveautés de la 1.2**
 - **Dictée vocale** : le bouton micro écrit ta question. Le téléphone reconnaît la voix

@@ -610,9 +610,43 @@ L'activité est en `launchMode="singleTask"` : c'est ce qui permet à `onNewInte
 recevoir un partage alors que l'application est déjà ouverte. Avec le mode par défaut,
 Android aurait créé une seconde fenêtre.
 
+### 7. Garde-fou anti-dépense (ajouté après un solde vidé)
+
+Quatre appels par manche, plusieurs manches : un solde peut disparaître sans qu'on ait
+vu un seul chiffre. Trois protections, toutes dans l'application :
+
+- **Plafond quotidien** (⚙ → *Plafond de dépense par jour*), **1 $ par défaut**.
+  Il ne bloque que les modèles **payants** : le mode Gratuit reste toujours disponible,
+  même plafond atteint. Le compteur se remet à zéro chaque nuit.
+- **Estimation avant de passer en Premium**, une fois : « une manche ≈ 0,04 $ (3 brouillons
+  + 1 synthèse) ». Le chiffre est calculé sur les tarifs réels du panneau.
+- **Alerte à 80 %** du plafond, puis blocage net avec message explicite.
+
+Le compteur est visible dans les réglages : « Dépensé aujourd'hui : 0,12 $ sur un plafond
+de 1,00 $ ». Il est alimenté par les métriques renvoyées par le fournisseur, pas par une
+estimation.
+
+### 8. Clés qui ne se sauvegardaient pas (bug de la 1.2)
+
+Deux causes, toutes deux corrigées dans la 1.3 :
+
+1. **Sauvegarde Android restaurée.** `allowBackup="true"` faisait sauvegarder par Google le
+   fichier chiffré des clés. Restauré sur un autre appareil, ce fichier est illisible — la
+   clé du Keystore ne suit pas — et les clés semblaient avoir disparu. `allowBackup="false"`
+   désormais : sauvegarde et restauration échouent ensemble, jamais l'une sans l'autre.
+2. **Échec silencieux du Keystore.** `saveKeys()` renvoie un booléen ; le JavaScript
+   l'ignorait. Si le coffre refusait, la clé n'était gardée qu'en mémoire et disparaissait
+   au redémarrage, sans aucun message. Maintenant : message explicite
+   « clé saisie mais NON enregistrée », et un coffre existant ne peut plus être écrasé par
+   une saisie vide.
+
+**Récupération** : au premier lancement de la 1.3, si le coffre est vide mais qu'une clé
+de l'ancienne version traîne encore dans le stockage web, elle est reprise et rangée dans
+le coffre, puis effacée du stockage en clair.
+
 ---
 
-## 8. Limites assumées
+## 9. Limites assumées
 
 - **Appels directs = clé visible** par quiconque a accès à l'appareil *et* au navigateur ;
   dans l'application Android, les clés sont chiffrées par le Keystore.

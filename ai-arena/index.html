@@ -1269,6 +1269,21 @@ body.drawer-open { overflow: hidden; }
         <label class="check"><input type="checkbox" id="rememberKeys" checked> Mémoriser les clés sur cet appareil</label>
         <label class="check"><input type="checkbox" id="showKeys"> Afficher les clés</label>
 
+        <div class="divider"></div>
+
+        <div class="field">
+          <label for="dailyCap">Plafond de dépense par jour</label>
+          <select id="dailyCap">
+            <option value="0">Aucun plafond (déconseillé)</option>
+            <option value="0.5">0,50 $ par jour</option>
+            <option value="1">1 $ par jour</option>
+            <option value="2">2 $ par jour</option>
+            <option value="5">5 $ par jour</option>
+            <option value="10">10 $ par jour</option>
+          </select>
+          <p class="help" id="spendToday">Dépensé aujourd'hui : 0 $. Le plafond ne bloque que les modèles <b>payants</b> : le mode Gratuit ne coûte rien et reste toujours disponible.</p>
+        </div>
+
         <div class="btn-row">
           <button class="btn sm" id="testBtn" type="button"><svg class="icon" aria-hidden="true"><use href="#i-refresh"></use></svg> Tester</button>
           <button class="btn sm" id="refreshCatalogBtn" type="button"><svg class="icon" aria-hidden="true"><use href="#i-sparkles"></use></svg> Rafraîchir les modèles</button>
@@ -1537,7 +1552,11 @@ body.drawer-open { overflow: hidden; }
     theme: "dark",
     backup: { auto: true, minutes: 10 },
     mode: "free",
-    style: "collab"
+    style: "collab",
+    /* Plafond de dépense : 1 $ par jour par défaut. À 0 = illimité.
+       En pratique, les réponses gratuites ne coûtent rien et le plafond ne
+       freine que le premium — celui qui vide un solde sans qu'on le voie. */
+    dailyCapUSD: 1
   };
 
   /* Ordre de préférence pour composer automatiquement le panneau. */
@@ -1641,6 +1660,7 @@ body.drawer-open { overflow: hidden; }
     credits: null,
     creditsCache: null,
     sessionSpend: 0,
+    spend: { day: "", usd: 0 },   /* dépense du jour, remise à zéro chaque nuit */
     lastBackup: 0,
     streaming: false,
     controllers: new Map(),
@@ -2521,6 +2541,9 @@ body.drawer-open { overflow: hidden; }
     state.settings.budgetUp = true;
     state.settings.system = typeof s.system === "string" ? s.system.slice(0, 4000) : DEFAULTS.system;
     state.settings.remember = s.remember !== false;
+    var cap = Number(s.dailyCapUSD);
+    state.settings.dailyCapUSD = isFinite(cap) && cap >= 0 ? cap : DEFAULTS.dailyCapUSD;
+    state.paidConfirmed = !!s.paidConfirmed;
     state.settings.theme = ["dark", "light", "auto"].indexOf(s.theme) !== -1 ? s.theme : "dark";
     var b = s.backup && typeof s.backup === "object" ? s.backup : {};
     state.settings.backup = {
@@ -2561,6 +2584,106 @@ body.drawer-open { overflow: hidden; }
 
   /* Le pont Android expose le coffre chiffré du téléphone (Keystore).
      Sur le web, il n'existe pas : on retombe sur le stockage du navigateur. */
+  var keysNotSaved = false;   /* true = le coffre a refusé, la clé n'est que temporaire */
+
+  /* ── Plafond de dépense quotidien ────────────────────────────────────────
+     Protège contre CE QUI VIDE UN SOLDE : 4 appels facturés par manche, sur
+     plusieurs manches, sans qu'on voie le total. Les réponses gratuites ne
+     sont jamais bloquées : le plafond ne concerne que les modèles payants. */
+  function todayKey() {
+    var d = new Date();
+    return d.getFullYear() + "-" + (d.getMonth() + 1) + "-" + d.getDate();
+  }
+
+  function spendToday() {
+    if (state.spend.day !== todayKey()) {
+      state.spend = { day: todayKey(), usd: 0 };
+    }
+    return state.spend.usd || 0;
+  }
+
+  function addSpend(usd) {
+    var v = Number(usd) || 0;
+    if (v <= 0) return;
+    spendToday();
+    state.spend.usd = (state.spend.usd || 0) + v;
+    try { storageSet(localStorage, "arenax.spend.v1", state.spend); } catch (e) { /* ignore */ }
+    checkSpendAlert();
+  }
+
+  function loadSpend() {
+    var raw = storageGet(localStorage, "arenax.spend.v1", null);
+    if (raw && typeof raw.day === "string" && Number(raw.day.split("-").join("")) >= 0) {
+      state.spend = { day: raw.day, usd: Number(raw.usd) || 0 };
+    }
+  }
+
+  function renderSpendToday() {
+    if (!el.spendToday) return;
+    var spent = spendToday();
+    var cap = dailyCap();
+    el.spendToday.innerHTML = "Dépensé aujourd'hui : <b>" + fmtUSD(spent) + "</b>" +
+      (cap ? " sur un plafond de " + fmtUSD(cap) : " (aucun plafond)") +
+      ". Le plafond ne bloque que les modèles <b>payants</b> : le mode Gratuit ne coûte rien et reste toujours disponible.";
+  }
+
+  function dailyCap() {
+    var c = Number(state.settings.dailyCapUSD);
+    return isFinite(c) && c > 0 ? c : 0;   /* 0 = pas de plafond */
+  }
+
+  function spendBlocked() {
+    var cap = dailyCap();
+    return cap > 0 && spendToday() >= cap;
+  }
+
+  var spendWarned = false;
+
+  function checkSpendAlert() {
+    var cap = dailyCap();
+    if (!cap) return;
+    var spent = spendToday();
+    if (spent >= cap) {
+      showToast("Plafond du jour atteint (" + fmtUSD(cap) + "). Les modèles payants sont bloqués jusqu'à demain.", "err");
+    } else if (!spendWarned && spent >= cap * 0.8) {
+      spendWarned = true;
+      showToast("Attention : " + fmtUSD(spent) + " dépensés sur un plafond de " + fmtUSD(cap) + " aujourd'hui.", "warn");
+    }
+  }
+
+  /* Estimation honnête AVANT d'envoyer : nombre d'appels × tarif, avec une
+     marge prudente sur la taille de la réponse. */
+  function estimateRoundCost(mode, style) {
+    var panel;
+    if (mode === "free" || mode === "paid") {
+      panel = style === "solo"
+        ? { solo: state.soloModels[mode] || state.panels[mode][0] || null, drafts: [], synth: null }
+        : { drafts: state.panels[mode].slice(), synth: state.synths[mode], solo: null };
+    } else {
+      panel = currentKeys();
+    }
+    var list = [];
+    if (style === "solo") {
+      if (panel.solo) list.push(panel.solo);
+    } else {
+      list = (panel.drafts || []).slice();
+      if (panel.synth) list.push(panel.synth);
+    }
+    var usd = 0;
+    list.forEach(function (k) {
+      var m = modelByKey(k);
+      if (!m || m.free) return;
+      /* 1 200 jetons envoyés, 2 000 produits : l'ordre de grandeur d'une manche. */
+      usd += (1200 * (m.inPrice || 0) + 2000 * (m.outPrice || 0)) / 1000000;
+    });
+    return usd;
+  }
+
+  function fmtCostEstimate(usd) {
+    if (!usd) return "0 $";
+    return (usd < 0.01 ? "< 0,01 $" : usd.toFixed(2).replace(".", ",") + " $");
+  }
+
   function nativeKeystore() {
     var A = window.ArenaAndroid;
     return A && typeof A.loadKeys === "function" && typeof A.saveKeys === "function" ? A : null;
@@ -2580,16 +2703,37 @@ body.drawer-open { overflow: hidden; }
   }
 
   function loadKeys() {
+    var local = storageGet(localStorage, LS.keys, null);
+    var session = storageGet(sessionStorage, LS.keys, null);
+    var legacy = local || session || null;
     var native = nativeKeysRead();
+    /* Coffre vide + anciennes clés encore présentes (mise à jour depuis la 1.1) :
+       on récupère les anciennes et on les range dans le coffre, une seule fois. */
+    if (native && !native.openrouter && !native.groq && !native.management && legacy &&
+        (legacy.openrouter || legacy.groq || legacy.management)) {
+      native = {
+        openrouter: typeof legacy.openrouter === "string" ? legacy.openrouter : "",
+        management: typeof legacy.management === "string" ? legacy.management : "",
+        groq: typeof legacy.groq === "string" ? legacy.groq : ""
+      };
+      state.keys.openrouter = native.openrouter;
+      state.keys.management = native.management;
+      state.keys.groq = native.groq;
+      persistKeys();          /* copie vers le coffre chiffré */
+      try {
+        localStorage.removeItem(LS.keys);
+        sessionStorage.removeItem(LS.keys);
+      } catch (e) { /* ignore */ }
+      showToast("Clé récupérée de l'ancienne version et mise en sécurité.", "ok");
+      return;
+    }
     if (native) {
       state.keys.openrouter = typeof native.openrouter === "string" ? native.openrouter : "";
       state.keys.management = typeof native.management === "string" ? native.management : "";
       state.keys.groq = typeof native.groq === "string" ? native.groq : "";
       return;
     }
-    var local = storageGet(localStorage, LS.keys, null);
-    var session = storageGet(sessionStorage, LS.keys, null);
-    var raw = local || session || {};
+    var raw = legacy || {};
     state.keys.openrouter = typeof raw.openrouter === "string" ? raw.openrouter : "";
     state.keys.management = typeof raw.management === "string" ? raw.management : "";
     state.keys.groq = typeof raw.groq === "string" ? raw.groq : "";
@@ -2603,14 +2747,31 @@ body.drawer-open { overflow: hidden; }
     var A = nativeKeystore();
     if (A) {
       /* Sur Android, les clés ne vont plus dans le navigateur : elles sont
-         chiffrées par le système, illisibles pour une autre application. */
-      try {
-        A.saveKeys(JSON.stringify({
-          openrouter: state.keys.openrouter || "",
-          management: state.keys.management || "",
-          groq: state.keys.groq || ""
-        }));
-      } catch (e) { /* ignore */ }
+         chiffrées par le système, illisibles pour une autre application.
+         saveKeys() renvoie false si le Keystore refuse : on le DIT, au lieu de
+         laisser croire que la clé est gardée (c'était le bug de la 1.2). */
+      var payload = JSON.stringify({
+        openrouter: state.keys.openrouter || "",
+        management: state.keys.management || "",
+        groq: state.keys.groq || ""
+      });
+      /* Garde-fou : un enregistrement dont les trois champs sont vides
+         effacerait un coffre valide (champ vidé par erreur, pare-feu qui
+         empêche le chargement…). On refuse ce cas. */
+      if (!state.keys.openrouter && !state.keys.management && !state.keys.groq && A.loadKeys) {
+        var existing = "";
+        try { existing = A.loadKeys() || ""; } catch (e) { existing = ""; }
+        if (existing && existing !== "{}") return;
+      }
+      var ok = false;
+      try { ok = A.saveKeys(payload) !== false; } catch (e) { ok = false; }
+      if (!ok) {
+        keysNotSaved = true;
+        showToast("Clé saisie mais NON enregistrée : le coffre du téléphone refuse. " +
+          "Elle reste active jusqu'à la fermeture de l'application.", "err");
+      } else {
+        keysNotSaved = false;
+      }
       return;
     }
     if (!state.keys.openrouter && !state.keys.management && !state.keys.groq) return;
@@ -4181,6 +4342,7 @@ body.drawer-open { overflow: hidden; }
   }
 
   function renderSettingsDialog() {
+    if (!el.dailyCap) el.dailyCap = $("#dailyCap");
     if (!el.orKey) return;
     el.orKey.value = state.keys.openrouter;
     el.mgmtKey.value = state.keys.management;
@@ -4190,6 +4352,12 @@ body.drawer-open { overflow: hidden; }
     el.mgmtKey.type = "password";
     el.groqKey.type = "password";
     el.rememberKeys.checked = state.settings.remember;
+    if (el.dailyCap) {
+      var cap = dailyCap();
+      el.dailyCap.value = String(cap);
+      if (el.dailyCap.value !== String(cap)) el.dailyCap.value = "1";
+    }
+    renderSpendToday();
     el.temperature.value = state.settings.temperature;
     el.tempOut.textContent = String(state.settings.temperature).replace(".", ",");
     el.maxTokens.value = state.settings.maxTokens;
@@ -5604,6 +5772,16 @@ body.drawer-open { overflow: hidden; }
 
   async function startTurn(prompt) {
     if (state.streaming) return;
+
+    /* Le plafond du jour se vérifie AVANT tout appel : en mode premium, un
+       solde se vide en quatre appels par manche. On refuse proprement, avec
+       la sortie de secours (le gratuit, qui ne coûte rien). */
+    if (state.mode === "paid" && spendBlocked()) {
+      showToast("Plafond de " + fmtUSD(dailyCap()) + " atteint aujourd'hui. Passe en Gratuit " +
+        "(0 $) ou augmente le plafond dans les réglages.", "err");
+      return;
+    }
+
     state.stopRequested = false;
 
     /* 1. On fige les pièces jointes du tour : elles ne dépendent pas du panneau. */
@@ -5825,6 +6003,7 @@ body.drawer-open { overflow: hidden; }
       persistChat();
       saveChatSoon();
       state.sessionSpend += (turn.synth.metrics && turn.synth.metrics.cost) || 0;
+      addSpend((turn.synth.metrics && turn.synth.metrics.cost) || 0);
       renderCredits();
       maybeAutoBackup();
     });
@@ -5849,6 +6028,7 @@ body.drawer-open { overflow: hidden; }
       renderPanelbar();
       if (turn.synth && turn.synth.metrics) {
         state.sessionSpend += turn.synth.metrics.cost || 0;
+        addSpend(turn.synth.metrics.cost || 0);
         renderCredits();
       }
       if (turn.mode === "paid" && state.keys.openrouter.trim()) {
@@ -5902,6 +6082,7 @@ body.drawer-open { overflow: hidden; }
       saveChatSoon();
       announce(turn.synth && turn.synth.status === "done" ? "Réponse finale prête." : "Manche terminée.");
       state.sessionSpend += roundCost(turn);
+      addSpend(roundCost(turn));
       renderCredits();
       maybeAutoBackup();
     }
@@ -5959,6 +6140,7 @@ body.drawer-open { overflow: hidden; }
         persistChat();
         if (turn.synth && turn.synth.metrics) {
           state.sessionSpend += turn.synth.metrics.cost || 0;
+          addSpend(turn.synth.metrics.cost || 0);
           renderCredits();
         }
         maybeAutoBackup();
@@ -6222,6 +6404,17 @@ body.drawer-open { overflow: hidden; }
       showToast(state.keys.openrouter.trim() ?
         "Crédits épuisés : le premium répond avec les modèles gratuits." :
         "Premium non activé : réponses avec Groq + routeur, sans facturation.", "ok");
+    }
+    if (mode === "paid" && keyFor("openrouter") && !state.paidConfirmed) {
+      /* Une seule fois par installation : combien coûte une manche, et où
+         voir la dépense. Sans ce chiffre, 1 $ de solde disparaît sans qu'on
+         comprenne pourquoi. */
+      var est = estimateRoundCost("paid", state.style);
+      state.paidConfirmed = true;
+      persistSettings();
+      showToast("Premium : une manche ≈ " + fmtCostEstimate(est) + " (" +
+        (state.style === "solo" ? "1 appel" : "3 brouillons + 1 synthèse") +
+        "). Plafond du jour : " + (dailyCap() ? fmtUSD(dailyCap()) : "aucun") + ".", "warn");
     }
     if (mode === "paid") refreshCredits(false);
   }
@@ -6518,6 +6711,7 @@ body.drawer-open { overflow: hidden; }
     state.keys.management = el.mgmtKey.value.trim();
     state.keys.groq = el.groqKey.value.trim();
     state.settings.remember = el.rememberKeys.checked;
+    if (el.dailyCap) state.settings.dailyCapUSD = Number(el.dailyCap.value) || 0;
     state.settings.temperature = Math.round(clampNum(parseFloat(el.temperature.value), 0, 2, 0.7) * 10) / 10;
     state.settings.maxTokens = Math.round(clampNum(parseInt(el.maxTokens.value, 10), 128, 8192, DEFAULTS.maxTokens));
     state.settings.system = el.systemPrompt.value.slice(0, 4000);
@@ -7148,6 +7342,19 @@ body.drawer-open { overflow: hidden; }
     el.mgmtState = $("#mgmtState");
     el.groqState = $("#groqState");
     el.rememberKeys = $("#rememberKeys");
+    el.dailyCap = $("#dailyCap");
+    el.spendToday = $("#spendToday");
+    if (el.dailyCap && !el.dailyCap.dataset.bound) {
+      el.dailyCap.dataset.bound = "1";
+      el.dailyCap.addEventListener("change", function () {
+        state.settings.dailyCapUSD = Number(el.dailyCap.value) || 0;
+        persistSettings();
+        renderSpendToday();
+        showToast(Number(el.dailyCap.value) > 0
+          ? "Plafond du jour : " + fmtUSD(Number(el.dailyCap.value)) + "."
+          : "Aucun plafond : attention à ton solde.", "ok");
+      });
+    }
     el.showKeys = $("#showKeys");
     el.testBtn = $("#testBtn");
     el.testResult = $("#testResult");
@@ -7524,6 +7731,8 @@ body.drawer-open { overflow: hidden; }
     systemTheme = window.matchMedia && window.matchMedia("(prefers-color-scheme: light)").matches ? "light" : "dark";
     loadSettings();
     loadKeys();
+    loadSpend();
+    renderSpendToday();
     loadGithub();
     if (!loadCatalogCache()) {
       state.catalog = FALLBACK.slice();
@@ -7572,7 +7781,9 @@ body.drawer-open { overflow: hidden; }
     summaryNote: summaryNote, streamWithNetworkRetry: streamWithNetworkRetry,
     isNetworkError: isNetworkError, newChat: newChat, handleSharedText: handleSharedText,
     turnAnswer: turnAnswer, ensurePanels: ensurePanels, renderThread: renderThread, state: state,
-    streamComplete: streamComplete
+    streamComplete: streamComplete, persistKeys: persistKeys, spendToday: spendToday,
+    addSpend: addSpend, spendBlocked: spendBlocked, estimateRoundCost: estimateRoundCost,
+    startTurn: startTurn, keysNotSaved: function () { return keysNotSaved; }
   };
 })();
 

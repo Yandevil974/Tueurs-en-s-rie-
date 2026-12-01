@@ -16,8 +16,14 @@
         </intent>
     </queries>
 
+    <!-- allowBackup=false : une sauvegarde Google de l'application emportait
+         aussi le fichier chiffré des clés. Restaurée sur un autre appareil, la
+         clé du Keystore ne suit pas : le fichier devenait illisible et les clés
+         disparaissaient. En le désactivant, sauvegarde et restauration échouent
+         ensemble, sans jamais perdre silencieusement les clés. -->
     <application
-        android:allowBackup="true"
+        android:allowBackup="false"
+        android:fullBackupContent="false"
         android:icon="@mipmap/ic_launcher"
         android:label="@string/app_name"
         android:roundIcon="@mipmap/ic_launcher"
