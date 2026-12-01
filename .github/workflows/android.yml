@@ -37,12 +37,15 @@ jobs:
       - name: Ou est l'APK ?
         if: always()
         run: |
-          echo "== apk trouves =="
-          find . -name "*.apk" -not -path "*/intermediates/*" | head -20
-          echo "== dossier de sortie =="
-          ls -R android/app/build/outputs 2>/dev/null | head -40 || echo "pas de dossier outputs"
-          echo "== fin du journal gradle =="
-          tail -c 2500 /tmp/gradle.log 2>/dev/null || true
+          {
+            echo "== apk trouves =="
+            find . -name "*.apk" -not -path "*/intermediates/*" | head -20
+            echo "== dossier de sortie =="
+            ls -R android/app/build/outputs 2>/dev/null | head -40 || echo "pas de dossier outputs"
+            echo "== fin du journal gradle =="
+            tail -c 2500 /tmp/gradle.log 2>/dev/null || true
+          } > /tmp/ou.txt
+          sed 's/^/!! /' /tmp/ou.txt | head -50
 
       - name: Publier le journal Gradle si echec
         if: failure()
@@ -56,10 +59,7 @@ jobs:
         run: |
           APK=android/app/build/outputs/apk/debug/app-debug.apk
           if [ ! -f "$APK" ]; then
-            echo "APK ABSENT"
-            sed -n '1,40p' /tmp/gradle.log 2>/dev/null || true
-            echo "--- fin ---"
-            tail -c 5000 /tmp/gradle.log 2>/dev/null || true
+            sed 's/^/!! /' /tmp/ou.txt | head -60
             exit 1
           fi
           set -e
