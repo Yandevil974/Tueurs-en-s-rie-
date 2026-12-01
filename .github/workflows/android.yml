@@ -32,7 +32,15 @@ jobs:
 
       - name: Compiler l'APK
         working-directory: android
-        run: gradle assembleDebug --no-daemon --stacktrace
+        run: gradle assembleDebug --no-daemon --stacktrace 2>&1 | tee /tmp/gradle.log
+
+      - name: Publier le journal Gradle si echec
+        if: failure()
+        run: |
+          echo "=== erreurs Kotlin/Java ==="
+          grep -nE "e: file|error:|What went wrong|FAILURE" /tmp/gradle.log | head -40 || true
+          echo "=== contexte ==="
+          tail -60 /tmp/gradle.log || true
 
       - name: Verifier l'APK
         run: |
