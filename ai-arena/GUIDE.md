@@ -538,9 +538,87 @@ Sur GitHub : *Settings → Pages → Deploy from a branch*, dossier `/` puis l'U
 
 ---
 
+## 5 sexies. Les six améliorations du tour 23
+
+Ces six points ont été demandés en bloc. Ils sont tous dans la version 1.2 de l'application
+(APK signée, publiée par le workflow `android.yml`).
+
+### 1. Parler plutôt que taper
+
+Le champ de question accepte la dictée. Trois chemins, essayés dans cet ordre :
+
+| Ordre | Chemin | Coût | Condition |
+|---|---|---|---|
+| 1 | `SpeechRecognizer` du téléphone (classe `VoiceInput.java`) | 0 $, fonctionne hors ligne | un moteur de reconnaissance installé |
+| 2 | `MediaRecorder` → Whisper de Groq (`whisper-large-v3-turbo`) | 0 $ jusqu'à 2 000 requêtes/jour, plafond 25 Mo | une clé Groq |
+| 3 | `SpeechRecognition` du navigateur (ordinateur) | 0 $ | Chrome/Edge récents |
+
+Le bouton micro n'apparaît que si l'un des trois est disponible. Les résultats partiels
+remplacent la dictée en cours au lieu de s'y ajouter ; le texte déjà écrit avant l'appui
+reste devant. En cas de refus du micro, Android affiche la demande système une seule fois :
+`ensureMicPermission()` la déclenche, et la dictée ne démarre qu'une fois l'accord obtenu.
+
+La lecture de la réponse utilise le moteur `TextToSpeech` du téléphone (`VoiceOutput.java`).
+Le texte est découpé par phrases de 3 000 caractères au plus, et une seule annonce de fin
+est envoyée par lecture — sinon le bouton « arrêter » clignotait à chaque morceau.
+
+### 2. Une coupure réseau ne perd plus la réponse
+
+`streamWithNetworkRetry()` réessaie le même appel deux fois, avec 1,2 s puis 2,4 s d'attente,
+uniquement pour les erreurs réseau (`TypeError: Failed to fetch`, statut 0, « timeout »).
+Une erreur 401/402/429 n'est **pas** réessayée : la clé ou le crédit ne se répare pas en
+attendant. Un abandon volontaire (`AbortError`) n'est jamais réessayé non plus.
+
+### 3. Les clés ne sont plus en clair
+
+- **Application Android** : `EncryptedSharedPreferences` (Keystore matériel du téléphone),
+  fichier `arenax-secrets`, clé `keys`. Le JavaScript appelle `saveKeys(json)` /
+  `loadKeys()` sur le pont ; plus rien n'est écrit dans `localStorage`.
+- **Navigateur** : le stockage web reste utilisé (il n'y a pas de Keystore), et l'écran de
+  réglages le dit.
+
+Conséquence pratique : sauvegarder le dossier de l'application ne suffit plus à voler les
+clés — il faut aussi la clé du Keystore, liée au téléphone.
+
+### 4. Mémoire longue par résumé
+
+Garder 20 tours en clair coûte cher en tokens et finit par saturer la fenêtre de contexte.
+La version 1.2 garde les **4 derniers tours** en clair et replie les précédents dans un
+**résumé de 5 à 8 lignes**, produit une seule fois puis rangé avec le tour concerné
+(`state.summaries`, persisté dans l'historique). Le résumé est injecté dans le message
+système des brouillons, de la synthèse et du mode solo.
+
+Coût : un appel court tous les 4 échanges. En gratuit (Groq, OpenRouter `:free`), 0 $.
+
+### 5. Trois brouillons par défaut
+
+`bestPanel()` passe de 4 à 3 brouillons : le quatrième est presque toujours un doublon
+d'angle, facturé plein tarif, et il allonge l'attente. `MAX_DRAFTS` reste à 6 pour les
+panneaux composés à la main.
+
+### 6. Partager vers l'application
+
+Deux intents sont acceptés :
+
+- `ACTION_SEND` (`text/plain`) : « Partager vers Arena X » depuis Chrome, WhatsApp, etc.
+  Le texte arrive dans `window.__axSharedText(text)` et devient la question, sans envoi
+  automatique.
+- `com.arenax.app.NEW_QUESTION` : une question neuve, fil vidé
+  (`window.__axNewQuestion()`).
+
+L'activité est en `launchMode="singleTask"` : c'est ce qui permet à `onNewIntent` de
+recevoir un partage alors que l'application est déjà ouverte. Avec le mode par défaut,
+Android aurait créé une seconde fenêtre.
+
+---
+
 ## 8. Limites assumées
 
-- **Appels directs = clé visible** par quiconque a accès à l'appareil.
+- **Appels directs = clé visible** par quiconque a accès à l'appareil *et* au navigateur ;
+  dans l'application Android, les clés sont chiffrées par le Keystore.
+- **Voix** : la reconnaissance du téléphone dépend d'un moteur installé ; sans lui, il faut
+  une clé Groq (Whisper) ou passer par l'ordinateur. La synthèse dépend d'une voix française
+  installée dans Android (Paramètres → Synthèse vocale).
 - **CORS** : certains fournisseurs bloquent les appels navigateur ; ici OpenRouter et Groq
   l'autorisent, mais un modèle peut échouer pour cette raison (message dédié).
 - **Tarifs et identifiants** sont des données vivantes : table à maintenir.

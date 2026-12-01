@@ -4741,7 +4741,7 @@ body.drawer-open { overflow: hidden; }
     return out;
   }
 
-  async function streamComplete(model, messages, signal, onDelta, onReasoning, floor) {
+  async function streamComplete(model, messages, signal, onDelta, onReasoning, floor, onReset) {
     var text = "";
     var usage = null;
     var finish = null;
@@ -4763,8 +4763,15 @@ body.drawer-open { overflow: hidden; }
         onDelta(chunk);
       };
       var r = await streamWithNetworkRetry(function () {
+        seen = false;
+        pendingSep = pass > 0;
         return streamModel(model, msgs, signal, sink, onReasoning, floor);
-      }, signal);
+      }, signal, function () {
+        /* Le flux précédent est mort : on jette ses mots avant la pause. */
+        text = "";
+        finish = null;
+        if (onReset) onReset();
+      });
       if (r) {
         usage = sumUsage(usage, r.usage);
         finish = r.finish;
@@ -4793,15 +4800,18 @@ body.drawer-open { overflow: hidden; }
     return /network|connexion|fetch|offline|réseau|reseau|timeout|failed/i.test(m);
   }
 
-  async function streamWithNetworkRetry(fn, signal, attempt) {
+  async function streamWithNetworkRetry(fn, signal, onRetryReset, attempt) {
     attempt = attempt || 0;
     try {
       return await fn();
     } catch (e) {
       if (signal && signal.aborted) throw e;
       if (attempt >= NET_RETRY_MAX || !isNetworkError(e)) throw e;
+      /* On efface le flux interrompu MAINTENANT, avant d'attendre : sinon le
+         texte resterait affiché pendant la pause puis serait recopié. */
+      if (onRetryReset) onRetryReset();
       await sleepAbortable(1200 * (attempt + 1), signal);
-      return streamWithNetworkRetry(fn, signal, attempt + 1);
+      return streamWithNetworkRetry(fn, signal, onRetryReset, attempt + 1);
     }
   }
 
@@ -5387,6 +5397,8 @@ body.drawer-open { overflow: hidden; }
     var timeout = false;
     var messages = draftMessages(turn, model);
     var timer = setTimeout(function () { timeout = true; try { ctrl.abort(); } catch (e) { /* ignore */ } }, 150000);
+    /* streamAnswer() consolide le texte (reprises réseau comprises) : c'est
+       sa version qui fait foi. raw ne sert qu'à l'affichage pendant le flux. */
 
     function flush() {
       frame = 0;
@@ -5419,7 +5431,13 @@ body.drawer-open { overflow: hidden; }
       if (demo) {
         await demoStream(demoDraftText(model, turn.prompt, index), ctrl.signal, onDelta);
       } else {
-        var r = await streamModel(model, messages, ctrl.signal, onDelta, onReasoning);
+        var r = await streamComplete(model, messages, ctrl.signal, onDelta, onReasoning, null, function () {
+          /* Nouvelle tentative après coupure : on efface les mots déjà écrits,
+             sinon la reprise les recopie par-dessus (doublons en tête). */
+          raw = "";
+          d.content = "";
+          firstAt = 0;
+        });
         if (r) { usage = r.usage; finish = r.finish; }
       }
       if (frame) { cancelAnimationFrame(frame); frame = 0; }
@@ -5427,10 +5445,12 @@ body.drawer-open { overflow: hidden; }
         throw new ApiError("Le modèle a réfléchi sans conclure.", "Budget de tokens épuisé par la réflexion. Augmente « Longueur maximale des réponses » dans les réglages.", 0);
       }
       var end = performance.now();
+      /* r.text est la version consolidée : c'est elle qui compte, pas raw. */
+      var finalText = (r && typeof r.text === "string" && r.text.trim()) ? r.text : raw;
       d.status = "done";
-      d.content = raw;
+      d.content = finalText;
       d.metrics = computeMetrics({
-        usage: usage, raw: raw, messages: messages, model: model,
+        usage: usage, raw: finalText, messages: messages, model: model,
         t0: t0, firstAt: firstAt, end: end, demo: demo, finish: finish
       });
     } catch (e) {
@@ -7551,7 +7571,8 @@ body.drawer-open { overflow: hidden; }
     bestPanel: bestPanel, defaultPanel: defaultPanel, summarizeOlderTurns: summarizeOlderTurns,
     summaryNote: summaryNote, streamWithNetworkRetry: streamWithNetworkRetry,
     isNetworkError: isNetworkError, newChat: newChat, handleSharedText: handleSharedText,
-    turnAnswer: turnAnswer, ensurePanels: ensurePanels, renderThread: renderThread, state: state
+    turnAnswer: turnAnswer, ensurePanels: ensurePanels, renderThread: renderThread, state: state,
+    streamComplete: streamComplete
   };
 })();
 
