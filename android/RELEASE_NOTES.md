@@ -1,4 +1,4 @@
-## ARENA//X pour Android — version 1.9
+## ARENA//X pour Android — version 1.10
 
 APK autonome : l'interface complète est embarquée dans l'application, aucun serveur, aucun compte à créer pour l'ouvrir.
 
@@ -13,6 +13,17 @@ accepte la mise à jour, et tes clés, ton historique et tes réglages sont cons
 Désinstaller efface TOUT le dossier de l'application et il n'y a aucune récupération
 possible. Le message « désinstalle d'abord » des versions 1.2 et 1.3 était **faux** :
 la signature est stable depuis la 1.1, la mise à jour passe toute seule.
+
+**Nouveautés de la 1.10 — la vraie cause du « ça ne s'ouvre pas »**
+- **Trouvée et reproduite** : quand le stockage du téléphone est saturé,
+  l'application ne démarrait pas du tout. Elle restait noire ou se fermait.
+  C'est exactement le profil d'un téléphone qu'Android invite à nettoyer.
+- L'application démarre maintenant **même avec un stockage plein**, et affiche
+  un bandeau rouge : *« Stockage du téléphone plein : tes réglages et ton
+  historique ne seront pas conservés tant que tu n'auras pas libéré de la
+  place. »* Les conversations fonctionnent quand même.
+- Tout accès au stockage est protégé : plus aucune exception ne peut empêcher
+  l'écran de s'afficher.
 
 **Nouveautés de la 1.9 — l'écran s'affiche avant même le moteur web**
 - **Cause probable du « ça ne s'ouvre pas »** : une relance automatique ajoutée

@@ -11,7 +11,9 @@
 <script>
   (function () {
     try {
-      var s = JSON.parse(localStorage.getItem("arenax.settings.v3") || "{}");
+      var s = {};
+      try { s = JSON.parse(localStorage.getItem("arenax.settings.v3") || "{}") || {}; }
+      catch (e) { s = {}; }   /* téléphone plein : on garde le thème par défaut */
       var t = s.theme || "dark";
       if (t === "auto") t = matchMedia("(prefers-color-scheme: light)").matches ? "light" : "dark";
       document.documentElement.dataset.theme = t;
@@ -1758,13 +1760,82 @@ body.drawer-open { overflow: hidden; }
     function p(n) { return (n < 10 ? "0" : "") + n; }
     return d.getFullYear() + "-" + p(d.getMonth() + 1) + "-" + p(d.getDate()) + "-" + p(d.getHours()) + p(d.getMinutes());
   }
+  /* Accès SÛRS au stockage. Sur un téléphone plein, même écrire
+     `localStorage` (pour lire la variable) peut lever une exception : sans ces
+     accesseurs, l'application ne démarrait pas du tout. */
+  var LS_OK = (function () {
+    try { return { local: window.localStorage, session: window.sessionStorage }; }
+    catch (e) { return { local: null, session: null }; }
+  })();
+  function locStore() {
+    if (LS_OK.local) return LS_OK.local;
+    try { return window.localStorage; } catch (e) { window.__axStorageKo = true; return null; }
+  }
+  function sesStore() {
+    if (LS_OK.session) return LS_OK.session;
+    try { return window.sessionStorage; } catch (e) { window.__axStorageKo = true; return null; }
+  }
+  function noteKo() {
+    window.__axStorageKo = true;
+    try {
+      if (!document.getElementById("ax-storage-ko")) {
+        var b = document.createElement("div");
+        b.id = "ax-storage-ko";
+        b.style.cssText = "position:fixed;left:10px;right:10px;bottom:10px;z-index:99999;" +
+          "background:#3a1220;color:#ffd9e2;border:1px solid #8b2d46;border-radius:12px;" +
+          "padding:12px 14px;font:14px/1.5 system-ui,sans-serif";
+        b.textContent = "Stockage du téléphone plein : tes réglages et ton historique ne " +
+          "seront pas conservés tant que tu n'auras pas libéré de la place.";
+        document.body.appendChild(b);
+      }
+    } catch (e) { }
+  }
+
+  /* Stockage protégé : sur un téléphone plein, même la simple lecture de
+     \`localStorage\` peut lever une exception. Sans ce filet, l'application ne
+     démarrait pas du tout. */
+  var storeVide = {
+    getItem: function () { return null; },
+    setItem: function () { },
+    removeItem: function () { },
+    clear: function () { },
+    key: function () { return null; },
+    length: 0
+  };
+  function safeStore(store) {
+    if (!store) return storeVide;
+    try {
+      var sonde = "__ax_probe__";
+      store.setItem(sonde, "1");
+      store.removeItem(sonde);
+      return store;
+    } catch (e) {
+      return storeVide;
+    }
+  }
+  function siSur(thisArg, champ, valeur) {
+    try { Object.defineProperty(thisArg, champ, { get: function () { return valeur; }, set: function () { }, configurable: true }); }
+    catch (e) { }
+    return valeur;
+  }
   function storageGet(store, key, fb) {
-    try { var raw = store.getItem(key); return raw ? JSON.parse(raw) : fb; }
-    catch (e) { return fb; }
+    try {
+      var s = safeStore(store);
+      var raw = s.getItem(key);
+      return raw ? JSON.parse(raw) : fb;
+    } catch (e) {
+      /* Le stockage refuse même la lecture : on ne bloque pas l'application
+         pour autant. Elle fonctionne alors sans mémoire, en le signalant. */
+      try { window.__axStorageKo = true; } catch (err) { }
+      return fb;
+    }
   }
   function storageSet(store, key, value) {
-    try { store.setItem(key, JSON.stringify(value)); return true; }
-    catch (e) { return false; }
+    try {
+      var s = safeStore(store);
+      s.setItem(key, JSON.stringify(value));
+      return true;
+    } catch (e) { return false; }
   }
   function showToast(msg, type) {
     if (!el.toast) return;
@@ -2464,7 +2535,7 @@ body.drawer-open { overflow: hidden; }
   }
 
   function loadCatalogCache() {
-    var c = storageGet(localStorage, LS.catalog, null);
+    var c = storageGet(locStore(), LS.catalog, null);
     if (c && Array.isArray(c.models) && c.models.length) {
       state.catalog = c.models;
       state.catalogAt = Number(c.at) || 0;
@@ -2476,7 +2547,7 @@ body.drawer-open { overflow: hidden; }
 
   function saveCatalogCache() {
     try {
-      storageSet(localStorage, LS.catalog, { at: state.catalogAt, models: state.catalog });
+      storageSet(locStore(), LS.catalog, { at: state.catalogAt, models: state.catalog });
     } catch (e) { /* quota */ }
   }
 
@@ -2544,9 +2615,17 @@ body.drawer-open { overflow: hidden; }
   }
 
   /* 7. Clés / réglages / stockage ------------------------------------------ */
+  /* Si le téléphone refuse le stockage, l'application continue sans mémoire :
+     elle le dit une fois, au lieu de rester sur un écran noir. */
+  function annoncerStockageKo() {
+    if (!window.__axStorageKo) return;
+    noteKo();
+  }
+
   function loadSettings() {
     var migrateBudget = false;
-    var raw = storageGet(localStorage, LS.settings, null);
+    var raw = storageGet(locStore(), LS.settings, null);
+    annoncerStockageKo();
     var s = raw && typeof raw === "object" ? raw : {};
     state.settings = Object.assign({}, DEFAULTS, s);
     state.settings.temperature = clampNum(s.temperature, 0, 2, DEFAULTS.temperature);
@@ -2580,7 +2659,7 @@ body.drawer-open { overflow: hidden; }
     state.synths.free = typeof s.synthFree === "string" ? s.synthFree : null;
     state.synths.paid = typeof s.synthPaid === "string" ? s.synthPaid : null;
     state.lastBackup = Number(s.lastBackup) || 0;
-    state.creditsCache = storageGet(localStorage, LS.credits, null);
+    state.creditsCache = storageGet(locStore(), LS.credits, null);
     if (migrateBudget) persistSettings();
   }
 
@@ -2598,7 +2677,7 @@ body.drawer-open { overflow: hidden; }
       synthPaid: state.synths.paid,
       lastBackup: state.lastBackup
     });
-    storageSet(localStorage, LS.settings, s);
+    storageSet(locStore(), LS.settings, s);
   }
 
   /* Le pont Android expose le coffre chiffré du téléphone (Keystore).
@@ -2626,12 +2705,12 @@ body.drawer-open { overflow: hidden; }
     if (v <= 0) return;
     spendToday();
     state.spend.usd = (state.spend.usd || 0) + v;
-    try { storageSet(localStorage, "arenax.spend.v1", state.spend); } catch (e) { /* ignore */ }
+    try { storageSet(locStore(), "arenax.spend.v1", state.spend); } catch (e) { /* ignore */ }
     checkSpendAlert();
   }
 
   function loadSpend() {
-    var raw = storageGet(localStorage, "arenax.spend.v1", null);
+    var raw = storageGet(locStore(), "arenax.spend.v1", null);
     if (raw && typeof raw.day === "string" && Number(raw.day.split("-").join("")) >= 0) {
       state.spend = { day: raw.day, usd: Number(raw.usd) || 0 };
     }
@@ -2722,8 +2801,8 @@ body.drawer-open { overflow: hidden; }
   }
 
   function loadKeys() {
-    var local = storageGet(localStorage, LS.keys, null);
-    var session = storageGet(sessionStorage, LS.keys, null);
+    var local = storageGet(locStore(), LS.keys, null);
+    var session = storageGet(sesStore(), LS.keys, null);
     var legacy = local || session || null;
     var native = nativeKeysRead();
     /* Coffre vide + anciennes clés encore présentes (mise à jour depuis la 1.1) :
@@ -2740,8 +2819,8 @@ body.drawer-open { overflow: hidden; }
       state.keys.groq = native.groq;
       persistKeys();          /* copie vers le coffre chiffré */
       try {
-        localStorage.removeItem(LS.keys);
-        sessionStorage.removeItem(LS.keys);
+        safeStore(locStore()).removeItem(LS.keys);
+        safeStore(sesStore()).removeItem(LS.keys);
       } catch (e) { /* ignore */ }
       showToast("Clé récupérée de l'ancienne version et mise en sécurité.", "ok");
       return;
@@ -2760,8 +2839,8 @@ body.drawer-open { overflow: hidden; }
 
   function persistKeys() {
     try {
-      localStorage.removeItem(LS.keys);
-      sessionStorage.removeItem(LS.keys);
+      safeStore(locStore()).removeItem(LS.keys);
+      safeStore(sesStore()).removeItem(LS.keys);
     } catch (e) { /* ignore */ }
     var A = nativeKeystore();
     if (A) {
@@ -2794,7 +2873,7 @@ body.drawer-open { overflow: hidden; }
       return;
     }
     if (!state.keys.openrouter && !state.keys.management && !state.keys.groq) return;
-    storageSet(state.settings.remember ? localStorage : sessionStorage, LS.keys, state.keys);
+    storageSet(state.settings.remember ? locStore() : sesStore(), LS.keys, state.keys);
   }
 
   /* ---- Historique des conversations ------------------------------------- */
@@ -2904,7 +2983,7 @@ body.drawer-open { overflow: hidden; }
 
   function writeChats(list) {
     try {
-      localStorage.setItem(LS.chats, JSON.stringify({ v: SCHEMA, current: state.currentId, list: list }));
+      safeStore(locStore()).setItem(LS.chats, JSON.stringify({ v: SCHEMA, current: state.currentId, list: list }));
       return true;
     } catch (e) {
       return false;
@@ -2943,7 +3022,7 @@ body.drawer-open { overflow: hidden; }
   }
 
   function loadChats() {
-    var box = storageGet(localStorage, LS.chats, null);
+    var box = storageGet(locStore(), LS.chats, null);
     if (box && Array.isArray(box.list)) {
       state.chats = box.list.map(function (c) {
         if (!c || !c.id) return null;
@@ -2975,14 +3054,14 @@ body.drawer-open { overflow: hidden; }
       return;
     }
     /* Migration : l'ancienne version ne gardait qu'une seule conversation. */
-    var raw = storageGet(localStorage, LS.chat, null);
+    var raw = storageGet(locStore(), LS.chat, null);
     if (raw && Array.isArray(raw.turns) && raw.turns.length) {
       state.currentId = chatId();
       state.turns = sanitizeTurns(raw.turns);
       if (raw.mode === "paid" || raw.mode === "free") state.mode = raw.mode;
       syncCurrentChat();
       saveChats();
-      try { localStorage.removeItem(LS.chat); } catch (e) { /* ignore */ }
+      try { safeStore(locStore()).removeItem(LS.chat); } catch (e) { /* ignore */ }
     }
   }
 
@@ -3263,7 +3342,7 @@ body.drawer-open { overflow: hidden; }
       };
     }
     state.creditsCache = state.credits;
-    storageSet(localStorage, LS.credits, state.credits);
+    storageSet(locStore(), LS.credits, state.credits);
     setCreditsLoading(false);
     var beforePaid = state.panels.paid.join("|") + "/" + state.soloModels.paid;
     ensurePanels();
@@ -6623,7 +6702,7 @@ body.drawer-open { overflow: hidden; }
     if (!window.confirm("Supprimer « " + (c.title || "cette conversation") + " » ? Cette action est définitive.")) return;
     state.chats = state.chats.filter(function (x) { return x.id !== id; });
     if (!state.chats.length) {
-      try { localStorage.removeItem(LS.chats); } catch (e) { /* ignore */ }
+      try { safeStore(locStore()).removeItem(LS.chats); } catch (e) { /* ignore */ }
     }
     if (state.currentId === id) {
       state.controllers.forEach(function (x) { try { x.abort(); } catch (e) { /* ignore */ } });
@@ -7347,7 +7426,7 @@ body.drawer-open { overflow: hidden; }
   }
 
   function loadGithub() {
-    var raw = storageGet(localStorage, LS.github, null) || {};
+    var raw = storageGet(locStore(), LS.github, null) || {};
     state.github.repo = typeof raw.repo === "string" && raw.repo ? raw.repo : "Yandevil974/Tueurs-en-s-rie-";
     state.github.branch = typeof raw.branch === "string" && raw.branch ? raw.branch : "main";
     state.github.path = typeof raw.path === "string" && raw.path ? raw.path : "arena-x/sauvegarde.json";
@@ -7356,7 +7435,7 @@ body.drawer-open { overflow: hidden; }
   }
 
   function persistGithub() {
-    storageSet(localStorage, LS.github, state.github);
+    storageSet(locStore(), LS.github, state.github);
   }
 
   function githubReady() {
@@ -7523,11 +7602,11 @@ body.drawer-open { overflow: hidden; }
   function eraseEverything() {
     if (!window.confirm("Effacer toutes les conversations, réglages, clés et sauvegardes locales ? Cette action est définitive.")) return;
     try {
-      Object.keys(localStorage).forEach(function (k) {
-        if (k.indexOf("arenax.") === 0) localStorage.removeItem(k);
+      Object.keys(locStore() || {}).forEach(function (k) {
+        if (k.indexOf("arenax.") === 0) safeStore(locStore()).removeItem(k);
       });
       state.github = { repo: "", branch: "main", path: "arena-x/sauvegarde.json", token: "", last: 0 };
-      sessionStorage.clear();
+      safeStore(sesStore()).clear();
     } catch (e) { /* ignore */ }
     location.reload();
   }
