@@ -63,7 +63,8 @@ jobs:
               echo
               echo "## Fin du journal"
               tail -60 /tmp/gradle.log || true
-            } > /tmp/gradle-errors.txt
+            } > "/tmp/log-${{ github.run_id }}.txt"
+            cat "/tmp/log-${{ github.run_id }}.txt"
             exit 1
 
       - name: Publier les erreurs de compilation
@@ -71,7 +72,7 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: gradle-errors
-          path: /tmp/gradle-errors.txt
+          path: /tmp/log-*.txt
           if-no-files-found: warn
 
       - name: Contenu de l'APK
