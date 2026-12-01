@@ -644,9 +644,35 @@ Deux causes, toutes deux corrigées dans la 1.3 :
 de l'ancienne version traîne encore dans le stockage web, elle est reprise et rangée dans
 le coffre, puis effacée du stockage en clair.
 
+### 9. Lire le solde sans se tromper (leçon de la capture OpenRouter)
+
+OpenRouter distingue deux choses qu'on confond vite :
+
+| Ce que dit l'écran OpenRouter → Keys | Ce que ça veut dire |
+|---|---|
+| `$0.000 Used` | cette clé n'a **rien** dépensé |
+| `$100 TOTAL` | plafond **de la clé** (limit), pas solde du compte |
+| `/key` → `limit_remaining` | ce qu'il reste **sous ce plafond** |
+| `/credits` (clé de gestion) | solde **réel du compte** |
+
+L'application lisait `limit_remaining` et l'étiquetait « solde restant ». Sur un compte
+de 100 $ avec une clé plafonnée à 1 $, elle affichait donc « 1 $ restants » — de quoi
+croire que tout était perdu alors que l'argent était intact.
+
+Corrigé en 1.4 :
+- l'étiquette dit « **sous plafond** », jamais « solde » ;
+- un plafond atteint affiche « **plafond · clé bloquée** », avec le message
+  « TON COMPTE N'EST PAS VIDE » et la marche à suivre ;
+- pour voir le vrai solde du compte, il faut une **clé de gestion** (OpenRouter →
+  Settings → Management keys), champ dédié dans les réglages.
+
+**Comment vérifier en 10 secondes** : la page Activity d'OpenRouter liste chaque appel
+avec son prix. Si le total des lignes est proche de 0, le compte est intact et c'est
+seulement la clé qui est plafonnée.
+
 ---
 
-## 9. Limites assumées
+## 10. Limites assumées
 
 - **Appels directs = clé visible** par quiconque a accès à l'appareil *et* au navigateur ;
   dans l'application Android, les clés sont chiffrées par le Keystore.

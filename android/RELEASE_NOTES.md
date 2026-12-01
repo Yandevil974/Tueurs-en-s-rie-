@@ -1,4 +1,4 @@
-## ARENA//X pour Android — version 1.3
+## ARENA//X pour Android — version 1.4
 
 APK autonome : l'interface complète est embarquée dans l'application, aucun serveur, aucun compte à créer pour l'ouvrir.
 
@@ -8,12 +8,20 @@ APK autonome : l'interface complète est embarquée dans l'application, aucun se
 3. Android demande d'autoriser l'installation depuis cette source : accepte.
 4. Lance **ARENA//X**, puis ⚙ → colle ta clé **Groq** (`gsk_…`) → Enregistrer.
 
-**⚠️ Une seule fois : désinstalle l'ancienne version avant celle-ci.**
-Les APK précédents étaient signés avec une clé de debug régénérée à chaque build :
-Android refuse de les mettre à jour (signatures différentes). Cette version utilise une
-clé **stable**, donc **toutes les mises à jour suivantes s'installeront par-dessus**,
-sans désinstallation. Avant de désinstaller, pense à faire une sauvegarde
-(⚙ → Sauvegarde GitHub) : la clé Groq, elle, devra être ressaisie.
+**NE DÉSINSTALLE PAS.** Installe simplement par-dessus l'ancienne version : Android
+accepte la mise à jour, et tes clés, ton historique et tes réglages sont conservés.
+Désinstaller efface TOUT le dossier de l'application et il n'y a aucune récupération
+possible. Le message « désinstalle d'abord » des versions 1.2 et 1.3 était **faux** :
+la signature est stable depuis la 1.1, la mise à jour passe toute seule.
+
+**Nouveautés de la 1.4**
+- **Le solde affiché ne ment plus.** L'application montre le plafond de la **clé**
+  OpenRouter, pas le solde du compte. Une puce « plafond · clé bloquée » veut dire que
+  la clé a atteint sa limite, **pas** que le compte est vide.
+- Les clés OpenRouter ont un **plafond** (limit) et un compteur d'usage : sur 100 $ de
+  compte avec une clé plafonnée à 1 $, l'application affichait « 1 $ restants », ce qui
+  laissait croire à une ruine alors que l'argent était bien là.
+- Message clair quand le plafond est atteint, avec la marche à suivre pour le relever.
 
 **Nouveautés de la 1.3 — correctifs importants**
 - **Clés qui ne restaient pas enregistrées** : corrigé. Un refus du coffre chiffré

@@ -3204,14 +3204,29 @@ body.drawer-open { overflow: hidden; }
         var usage = Number(data.usage) || 0;
         var lim = data.limit_remaining;
         var cap = data.limit;
+        var rem = lim == null ? null : Number(lim);
+        var capHit = rem != null && rem <= 0;
         state.credits = {
           kind: "key",
           total: cap == null ? null : Number(cap),
           used: usage,
-          remaining: lim == null ? null : Number(lim),
+          remaining: rem,
           isFreeTier: !!data.is_free_tier,
+          /* Plafond de la clé atteint : le compte a peut-être encore du solde,
+             mais CETTE clé ne peut plus rien dépenser. C'est une bonne nouvelle
+             (l'argent est resté sur le compte), pas une panne : on le dit. */
+          capHit: capHit,
           at: Date.now()
         };
+        if (capHit) {
+          state.credits = {
+            kind: "error", at: Date.now(), status: 402, capHit: true,
+            message: "Plafond de la clé atteint (" + fmtUSD(Number(cap) || 0) + ").",
+            detail: "Ton compte OpenRouter n'est PAS vide : c'est le plafond de cette clé qui est " +
+              "atteint. Dans OpenRouter → Keys → cette clé → Modifier, relève le plafond pour " +
+              "continuer, ou reste en mode Gratuit (0 $)."
+          };
+        }
       }
     } catch (e) {
       state.credits = {
@@ -3410,9 +3425,14 @@ body.drawer-open { overflow: hidden; }
     if (!hasKey) {
       amount = hasAnyKey() ? "0 $" : "démo";
       cap = hasAnyKey() ? "repli gratuit" : "sans clé";
+    } else if (c && c.capHit) {
+      amount = "plafond";
+      cap = "clé bloquée";
+      st = "low";
     } else if (c && c.remaining != null) {
+      /* « restants » sur quoi ? Sur le plafond de la clé, jamais sur le compte. */
       amount = fmtUSD(c.remaining);
-      cap = "restants";
+      cap = c.kind === "key" ? "sous plafond" : "restants";
       st = creditsState(c.remaining);
     } else if (c && c.used != null) {
       amount = fmtUSD(c.used);
@@ -3433,10 +3453,13 @@ body.drawer-open { overflow: hidden; }
         el.miniCredits.textContent = "";
       } else if (!hasKey) {
         el.miniCredits.textContent = hasAnyKey() ? "repli gratuit" : "démo";
+      } else if (c && c.capHit) {
+        el.miniCredits.innerHTML = "plafond de la clé atteint";
       } else if (c && c.remaining != null) {
-        el.miniCredits.innerHTML = "solde ≈ <b>" + esc(fmtUSD(c.remaining)) + "</b>";
+        /* C'est le plafond de la CLÉ, pas le solde du compte. */
+        el.miniCredits.innerHTML = "plafond clé : <b>" + esc(fmtUSD(c.remaining)) + "</b>";
       } else if (c && c.used != null) {
-        el.miniCredits.innerHTML = "clé : <b>" + esc(fmtUSD(c.used)) + "</b> utilisés";
+        el.miniCredits.innerHTML = "clé : <b>" + esc(fmtUSD(c.used)) + "</b> dépensés";
       } else {
         el.miniCredits.textContent = "solde —";
       }
@@ -3461,16 +3484,23 @@ body.drawer-open { overflow: hidden; }
       capBig = "sur " + fmtUSD(c.total) + " achetés";
       note = "Solde calculé sur le compte : crédits achetés − usage cumulé. OpenRouter met ces valeurs en cache environ 60 secondes.";
     } else if (c.kind === "key") {
-      if (c.remaining != null) {
+      if (c.capHit) {
+        big = "0 $";
+        total = c.total; used = c.used;
+        capBig = "plafond de la clé atteint";
+        note = "TON COMPTE N'EST PAS VIDE. OpenRouter limite la dépense de cette clé à " +
+          fmtUSD(Number(c.total) || 0) + " ; ce plafond est atteint. Relève-le dans " +
+          "OpenRouter → Keys → Modifier, ou reste en mode Gratuit (0 $).";
+      } else if (c.remaining != null) {
         big = fmtUSD(c.remaining);
         total = c.total; used = c.used;
-        capBig = "plafond restant de la clé";
+        capBig = "restants sous le plafond de la clé";
       } else {
         big = fmtUSD(c.used);
         used = c.used;
         capBig = "dépensés avec cette clé";
       }
-      note = "Sans clé de gestion, OpenRouter ne transmet que l'usage de la clé, pas le solde du compte. Ajoute une clé de gestion dans les réglages pour voir le solde exact.";
+      note = "Sans clé de gestion, OpenRouter ne transmet que l'usage et le plafond de CETTE clé, pas le solde du compte. Un panneau « plafond clé : 0 $ » veut dire que la clé est bloquée, pas que tu es ruiné.";
     } else if (c.kind === "error") {
       big = "—";
       capBig = c.message;
@@ -6401,8 +6431,12 @@ body.drawer-open { overflow: hidden; }
     renderPanelbar();
     updateSendState();
     if (mode === "paid" && !hasPaidAccess()) {
-      showToast(state.keys.openrouter.trim() ?
-        "Crédits épuisés : le premium répond avec les modèles gratuits." :
+      var cc = state.credits;
+      showToast(cc && cc.capHit ?
+        "Plafond de ta clé OpenRouter atteint : le premium répondra avec le gratuit. " +
+        "Ton solde de compte n'est pas en cause." :
+        state.keys.openrouter.trim() ?
+        "Crédits indisponibles : le premium répond avec les modèles gratuits." :
         "Premium non activé : réponses avec Groq + routeur, sans facturation.", "ok");
     }
     if (mode === "paid" && keyFor("openrouter") && !state.paidConfirmed) {
@@ -7783,7 +7817,8 @@ body.drawer-open { overflow: hidden; }
     turnAnswer: turnAnswer, ensurePanels: ensurePanels, renderThread: renderThread, state: state,
     streamComplete: streamComplete, persistKeys: persistKeys, spendToday: spendToday,
     addSpend: addSpend, spendBlocked: spendBlocked, estimateRoundCost: estimateRoundCost,
-    startTurn: startTurn, keysNotSaved: function () { return keysNotSaved; }
+    startTurn: startTurn, keysNotSaved: function () { return keysNotSaved; },
+    refreshCredits: refreshCredits, hasPaidAccess: hasPaidAccess
   };
 })();
 
