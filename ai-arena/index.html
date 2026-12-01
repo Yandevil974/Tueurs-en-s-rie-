@@ -435,8 +435,12 @@ body:not(.has-chat) .panelbar, body:not(.has-chat) .empty { display: none; }
 .synth-status { margin-left: auto; display: inline-flex; align-items: center; gap: 6px; color: var(--faint); font: 10px/1.4 var(--mono); }
 .synth-status .live-dot { width: 6px; height: 6px; border-radius: 50%; background: var(--mint); animation: pulse 1.1s ease-in-out infinite; }
 .synth-body { min-height: 1.6em; overflow-wrap: anywhere; font-size: 15px; line-height: 1.68; }
-.synth-body.streaming { white-space: pre-wrap; }
-.synth-body.streaming::after { content: "▍"; margin-left: 1px; color: var(--mint); animation: blink 1s steps(1) infinite; }
+.synth-body.streaming { white-space: normal; }
+/* Le curseur est posé sur le dernier paragraphe, pas après le conteneur
+   (sinon il flottait en bas de la carte, sur une ligne vide). */
+.synth-body.streaming > :last-child::after {
+  content: "▍"; margin-left: 1px; color: var(--mint); animation: blink 1s steps(1) infinite;
+}
 .synth-foot { display: flex; align-items: center; gap: 6px 9px; flex-wrap: wrap; margin-top: 13px; padding-top: 10px; border-top: 1px solid var(--line-soft); color: var(--faint); font: 10px/1.5 var(--mono); }
 .synth-foot .sep { width: 2px; height: 2px; border-radius: 50%; background: var(--faint); opacity: 0.6; }
 .synth-foot .spacer { flex: 1; }
@@ -728,6 +732,10 @@ dialog::backdrop { background: rgba(2, 3, 7, 0.7); -webkit-backdrop-filter: blur
 .md > :first-child { margin-top: 0; }
 .md > :last-child { margin-bottom: 0; }
 .md p { margin: 0.55em 0; }
+/* Un paragraphe vide dans le flux ne doit rien laisser passer : c'est lui qui
+   produisait des bandes blanches entre deux morceaux de texte. */
+.md p:empty { display: none; margin: 0; }
+.md > br { display: none; }
 .md h1, .md h2, .md h3, .md h4 { margin: 1.05em 0 0.4em; line-height: 1.3; letter-spacing: -0.015em; font-weight: 720; }
 .md h1 { font-size: 1.3em; }
 .md h2 { font-size: 1.18em; }
@@ -2050,11 +2058,16 @@ body.drawer-open { overflow: hidden; }
      pas dans les brouillons : bestModels() écarte un modèle déjà pris, il ne
      faut pas qu'il soit consommé avant la synthèse. Le routeur gratuit ne sert
      plus de synthèse par défaut : il tire un modèle au hasard à chaque appel. */
+  /* Groq d'abord : gratuit ET généreux (≈1 000 requêtes/jour contre 50 chez
+     OpenRouter). Les modèles OpenRouter ne servent que de secours, sinon deux
+     brouillons sur trois tombent en 429 et la manche est perdue. */
   var BEST_FREE_DRAFTS = [
-    /nemotron[^/]*ultra/i, /gpt-oss-120b/i, /gemma-4-31b/i,
-    /inkling(?!.*small)/i, /nemotron-3-super/i, /gemma-4-26b/i, /gpt-oss-20b/i
+    /gpt-oss-120b/i, /gemma-4-31b/i, /nemotron[^/]*ultra/i,
+    /gpt-oss-20b/i, /inkling(?!.*small)/i, /nemotron-3-super/i, /gemma-4-26b/i
   ];
-  var BEST_FREE_SYNTH = [/qwen3\.8-27b/i, /gemma-4-31b/i, /nemotron[^/]*ultra/i, /openrouter\/free/i, /gpt-oss-120b/i];
+  /* Synthèse : Qwen3.8 27B reste devant pour la qualité, mais on ajoute un
+     repli Groq avant les modèles OpenRouter (quota serré). */
+  var BEST_FREE_SYNTH = [/qwen3\.8-27b/i, /gpt-oss-120b/i, /gemma-4-31b/i, /nemotron[^/]*ultra/i, /openrouter\/free/i];
   /* Solo gratuit : Qwen3.8 27B sur Groq, pas le routeur (aléatoire) ni gpt-oss-120b (indice 12). */
   var BEST_FREE_SOLO = [/qwen3\.8-27b/i, /gemma-4-31b/i, /nemotron[^/]*ultra/i, /gpt-oss-120b/i];
 
@@ -3106,7 +3119,8 @@ body.drawer-open { overflow: hidden; }
     } catch (err) { /* texte brut */ }
     var msg;
     if (status === 401) msg = "Clé refusée (401). Vérifie-la dans les réglages.";
-    else if (status === 402) msg = "Crédit insuffisant (402). Recharge sur OpenRouter.";
+    else if (status === 402) msg = "Plafond ou crédit épuisé (402). Vois OpenRouter → Keys.";
+    else if (status === 404) msg = "Modèle introuvable (404) : il a probablement été retiré du catalogue.";
     else if (status === 403) msg = "Accès refusé (403) par le fournisseur.";
     else if (status === 404) msg = "Modèle introuvable (404) : identifiant retiré.";
     else if (status === 429) msg = "Limite de débit (429). Réessaie dans un instant.";
@@ -3661,12 +3675,43 @@ body.drawer-open { overflow: hidden; }
     return card;
   }
 
+  /* Ancien affichage « brut » pendant le flux : conservé pour les brouillons
+     qui n'ont pas de mise en forme, mais plus utilisé pour la synthèse. */
   function plainStream(text) {
     return String(text || "")
       .replace(/^[ \t]{0,3}#{1,6}[ \t]*/gm, "")
       .replace(/\*\*|__|~~/g, "")
       .replace(/`{3}[a-zA-Z0-9_+.-]*[ \t]*\n?/g, "")
       .replace(/`([^`\n]+)`/g, "$1");
+  }
+
+  /* Rendu markdown tolérant pour un texte encore en train d'arriver :
+     - les listes et titres s'affichent tout de suite ;
+     - les marqueurs non fermés (**gras, `code) ne laissent pas de symboles ;
+     - un bloc de code ouvert est refermé à l'affichage. */
+  function mdStreamToHtml(raw) {
+    var t = String(raw || "");
+    /* Bloc de code non terminé : on ajoute la fermeture pour le rendu. */
+    var fences = (t.match(/```/g) || []).length;
+    if (fences % 2) t += "\n```";
+    /* Marqueurs en attente de fermeture : on les retire, sinon on lit « ** »
+       au milieu de la phrase pendant que le modèle écrit. On ne touche QUE
+       les marqueurs orphelins : un gras déjà fermé doit rester gras. */
+    function orphelin(marqueur) {
+      var n = (t.split(marqueur).length - 1);
+      if (n % 2 === 1) {
+        var i = t.lastIndexOf(marqueur);
+        if (i !== -1) t = t.slice(0, i) + t.slice(i + marqueur.length);
+      }
+    }
+    orphelin("**");
+    orphelin("__");
+    orphelin("`");
+    /* Dièses de titre pas encore suivis d'un mot : « ### » seul à l'écran
+       pendant qu'un titre s'écrit. On les retire tant que le texte manque. */
+    t = t.replace(/(^|\n)[ \t]{0,3}#{1,6}[ \t]*$/gm, "$1");
+    try { return mdToHtml(t); }
+    catch (e) { return "<p>" + esc(t).replace(/\n/g, "<br>") + "</p>"; }
   }
 
   function plainMd(text) {
@@ -3795,12 +3840,12 @@ body.drawer-open { overflow: hidden; }
     if (!synth) {
       var prev = livePreview(turn);
       var m = prev ? modelByKey(prev.key) : null;
-      var text = prev ? plainStream(prev.content) : "";
+      var html = prev ? mdStreamToHtml(prev.content) : "";
       var who = prev ? (m ? shortName(prettyName(m.name, m.id)) : "un modèle") : "";
-      body.className = "synth-body streaming";
-      if (body.dataset.preview === who && body.textContent === text) return;
+      body.className = "synth-body md streaming";
+      if (body.dataset.preview === who && body.innerHTML === html) return;
       body.dataset.preview = who;
-      body.textContent = text;
+      body.innerHTML = html;
       return;
     }
     if (!synth) {
@@ -3821,9 +3866,16 @@ body.drawer-open { overflow: hidden; }
       return;
     }
     if (synth.status === "streaming") {
-      body.className = "synth-body streaming";
-      var liveSynth = plainStream(synth.content || "");
-      body.textContent = liveSynth || (synth.reasoningChars ? "Réflexion du synthétiseur… " + fmtInt(Math.round(synth.reasoningChars / 4)) + " tokens" : "");
+      /* Même conteneur que le texte final : la mise en page ne saute donc
+         plus au moment où le flux se termine (c'était le « saut » visible). */
+      body.className = "synth-body md streaming";
+      var content = synth.content || "";
+      if (!content.trim()) {
+        body.textContent = synth.reasoningChars ?
+          "Réflexion du synthétiseur… " + fmtInt(Math.round(synth.reasoningChars / 4)) + " tokens" : "";
+        return;
+      }
+      body.innerHTML = mdStreamToHtml(content);
       return;
     }
     body.className = "synth-body md";
@@ -5082,6 +5134,16 @@ body.drawer-open { overflow: hidden; }
         attempt++;
         var wait = Number(r.headers.get("retry-after"));
         if (!isFinite(wait) || wait <= 0) wait = attempt === 1 ? 3 : 8;
+        /* Attente annoncée > 20 s = quota journalier : insister ne sert à rien,
+           on rend la main tout de suite avec un message clair. */
+        if (wait > 20) {
+          try { if (r.body && r.body.cancel) r.body.cancel(); } catch (e3) { /* ignore */ }
+          throw new ApiError(
+            "Quota atteint chez " + providerLabel(model.provider) + " : réessaie dans " +
+            Math.max(1, Math.round(wait / 60)) + " min.",
+            "La limite de requêtes du fournisseur est atteinte. Les modèles Groq n'ont pas " +
+            "cette limite : le mode Gratuit continue de fonctionner.", 429);
+        }
         try { if (r.body && r.body.cancel) r.body.cancel(); } catch (e2) { /* ignore */ }
         await sleepAbortable(Math.min(30, Math.max(1, wait)) * 1000, signal);
       }
@@ -5096,6 +5158,16 @@ body.drawer-open { overflow: hidden; }
       var res = await call();
       if (!res.ok) {
         var raw = await res.text();
+        /* Page HTML en guise d'erreur : le corps brut est illisible et
+           ressemble à un bug. On garde le message du fournisseur, nettoyé. */
+        if ((res.headers.get("content-type") || "").toLowerCase().indexOf("text/html") !== -1) {
+          var textePage = String(raw).replace(/<script[\s\S]*?<\/script>/gi, " ")
+            .replace(/<style[\s\S]*?<\/style>/gi, " ").replace(/<[^>]*>/g, " ")
+            .replace(/\s+/g, " ").trim().slice(0, 200);
+          throw new ApiError(httpError(res.status, "").message,
+            "Le fournisseur a renvoyé une page web au lieu d'une réponse (" + res.status + "). " +
+            "Modèle retiré, surcharge, ou blocage réseau. " + textePage, res.status);
+        }
         if (res.status === 400 && /temperature|max_tokens|max_completion_tokens|stream_options|reasoning|include_reasoning|unsupported|not supported/i.test(raw)) {
           delete body.temperature;
           delete body.max_tokens;
@@ -5112,6 +5184,15 @@ body.drawer-open { overflow: hidden; }
       }
 
       var ctype = (res.headers.get("content-type") || "").toLowerCase();
+      /* Certains fournisseurs répondent en HTML (page d'erreur, pare-feu) :
+         sans ce garde, le lecteur de flux échoue et on annonçait « réseau »
+         alors que le modèle avait simplement disparu. */
+      if (ctype.indexOf("text/html") !== -1) {
+        var page = await res.text();
+        throw new ApiError("Réponse inattendue du fournisseur (page HTML).",
+          "Le modèle n'existe peut-être plus, ou le fournisseur est bloqué. Détail : " +
+          String(page).replace(/<[^>]*>/g, " ").replace(/\s+/g, " ").slice(0, 300), res.status);
+      }
       if (!res.body || ctype.indexOf("application/json") !== -1) {
         var txt = await res.text();
         var json = null;
@@ -7818,7 +7899,7 @@ body.drawer-open { overflow: hidden; }
     streamComplete: streamComplete, persistKeys: persistKeys, spendToday: spendToday,
     addSpend: addSpend, spendBlocked: spendBlocked, estimateRoundCost: estimateRoundCost,
     startTurn: startTurn, keysNotSaved: function () { return keysNotSaved; },
-    refreshCredits: refreshCredits, hasPaidAccess: hasPaidAccess
+    refreshCredits: refreshCredits, hasPaidAccess: hasPaidAccess, mdStreamToHtml: mdStreamToHtml
   };
 })();
 

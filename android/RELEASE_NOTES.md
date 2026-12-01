@@ -1,4 +1,4 @@
-## ARENA//X pour Android — version 1.4
+## ARENA//X pour Android — version 1.5
 
 APK autonome : l'interface complète est embarquée dans l'application, aucun serveur, aucun compte à créer pour l'ouvrir.
 
@@ -13,6 +13,18 @@ accepte la mise à jour, et tes clés, ton historique et tes réglages sont cons
 Désinstaller efface TOUT le dossier de l'application et il n'y a aucune récupération
 possible. Le message « désinstalle d'abord » des versions 1.2 et 1.3 était **faux** :
 la signature est stable depuis la 1.1, la mise à jour passe toute seule.
+
+**Nouveautés de la 1.5**
+- **Plus de bandes blanches pendant la réponse.** Le texte s'affiche avec sa mise en
+  forme dès le premier mot : titres, listes et gras, sans trous entre les paragraphes.
+  Au passage, plus de `**` ni de `###` visibles pendant l'écriture.
+- **Groq d'abord en mode Gratuit.** Deux brouillons sur trois passaient par OpenRouter,
+  qui limite à 50 requêtes par jour : la manche tombait en erreur 429. Le panneau
+  gratuit prend maintenant Groq en priorité, OpenRouter seulement en secours.
+- **Erreurs honnêtes** : un modèle retiré du catalogue est annoncé comme tel, plus comme
+  un « problème réseau ». Une réponse en page HTML ne s'affiche plus comme un bug.
+- **Quota journalier** : plus d'attente de 30 secondes inutile. Message clair avec le
+  délai, et le mode Gratuit continue de fonctionner.
 
 **Nouveautés de la 1.4**
 - **Le solde affiché ne ment plus.** L'application montre le plafond de la **clé**

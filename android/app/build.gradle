@@ -11,8 +11,8 @@ android {
         minSdk 26
         targetSdk 34
         /* À incrémenter à chaque publication : Android refuse un « downgrade ». */
-        versionCode 5
-        versionName "1.4"
+        versionCode 6
+        versionName "1.5"
     }
 
     /* Clé de signature STABLE, versionnée avec le projet.
