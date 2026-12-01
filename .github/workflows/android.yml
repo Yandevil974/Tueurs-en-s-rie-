@@ -78,6 +78,31 @@ jobs:
           [ -z "$GOT" ] && echo "(empreinte non lue : verification sautee)"
           [ -z "$GOT" ] || test "$GOT" = "$EXPECTED" || { echo "SIGNATURE INSTABLE"; exit 1; }
 
+      - name: Identite de l'APK
+        run: |
+          APK=android/app/build/outputs/apk/debug/app-debug.apk
+          AAPT=$(ls "$ANDROID_HOME"/build-tools/*/aapt2 | tail -1)
+          echo "== fiche d'identite =="
+          "$AAPT" dump badging "$APK" | grep -E "^package:|^sdkVersion|^targetSdkVersion|^application-label|^launchable-activity" || true
+          echo "== controle =="
+          PKG=$("$AAPT" dump badging "$APK" | sed -n "s/^package: name='\([^']*\)'.*/\1/p" | head -1)
+          VC=$("$AAPT" dump badging "$APK" | sed -n "s/.*versionCode='\([^']*\)'.*/\1/p" | head -1)
+          ACT=$("$AAPT" dump badging "$APK" | sed -n "s/^launchable-activity: name='\([^']*\)'.*/\1/p" | head -1)
+          echo "paquet      : $PKG"
+          echo "versionCode : $VC"
+          echo "activite    : $ACT"
+          test "$PKG" = "com.arenax.app" || { echo "::error title=Paquet inattendu:: $PKG"; exit 1; }
+          test -n "$VC" || { echo "::error title=Version absente::"; exit 1; }
+          test "$ACT" = "com.arenax.app.MainActivity" || { echo "::error title=Activite de lancement absente:: $ACT"; exit 1; }
+          echo "APK identifiable et lançable."
+
+      - name: Empreinte du fichier livre
+        run: |
+          APK=android/app/build/outputs/apk/debug/app-debug.apk
+          echo "== empreinte SHA-256 du fichier publie =="
+          sha256sum "$APK"
+          ls -l "$APK"
+
       - name: Contenu de l'APK
         run: |
           APK=android/app/build/outputs/apk/debug/app-debug.apk
@@ -110,6 +135,23 @@ jobs:
           name: ARENA-X-apk
           path: ARENA-X.apk
           retention-days: 90
+
+      - name: Resume lisible du build
+        run: |
+          APK=android/app/build/outputs/apk/debug/app-debug.apk
+          AAPT=$(ls "$ANDROID_HOME"/build-tools/*/aapt2 | tail -1)
+          PKG=$("$AAPT" dump badging "$APK" | sed -n "s/^package: name='\([^']*\)'.*/\1/p" | head -1)
+          VC=$("$AAPT" dump badging "$APK" | sed -n "s/.*versionCode='\([^']*\)'.*/\1/p" | head -1)
+          {
+            echo "### APK construit"
+            echo ""
+            echo "| champ | valeur |"
+            echo "|---|---|"
+            echo "| paquet | \`$PKG\` |"
+            echo "| versionCode | \`$VC\` |"
+            echo "| taille | $(stat -c%s "$APK") octets |"
+            echo "| SHA-256 | \`$(sha256sum "$APK" | awk '{print $1}')\` |"
+          } >> "$GITHUB_STEP_SUMMARY"
 
       - name: Mettre l'APK dans une release
         if: github.ref == 'refs/heads/arena/5353aa12-tueurs-en-s-rie'

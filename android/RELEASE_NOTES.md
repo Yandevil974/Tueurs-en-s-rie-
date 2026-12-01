@@ -1,4 +1,22 @@
-## ARENA//X pour Android — version 1.12
+## ARENA//X pour Android — version 1.13
+
+**Si le fichier APK ne s'ouvre pas du tout quand tu appuies dessus**
+(rien ne se passe, ou Android dit qu'il ne peut pas l'ouvrir), ce n'est pas
+l'application : c'est le fichier téléchargé qui est incomplet ou non reconnu.
+Trois essais, du plus simple au plus complet :
+
+1. **Retélécharge** en gardant l'écran allumé : un téléchargement interrompu
+   donne exactement ce symptôme. La taille doit être de **3 092 xxx octets**,
+   voir la ligne « Taille » ci-dessous.
+2. **Ouvre depuis Téléchargements** : application *Fichiers* → *Téléchargements*
+   → appui long sur `ARENA-X.apk` → **Installer**. Passer par le navigateur
+   peut bloquer l'installation.
+3. **Autorise l'installation** : Paramètres → Applications → **ARENA//X** →
+   *Installer des applications inconnues* → **Autoriser**.
+
+Empreinte du fichier publié (SHA-256) : elle est affichée dans le résumé du
+build GitHub. Si ton fichier a la même empreinte, il est intact et le problème
+vient du téléphone ; sinon, le téléchargement est à refaire.
 
 APK autonome : l'interface complète est embarquée dans l'application, aucun serveur, aucun compte à créer pour l'ouvrir.
 
