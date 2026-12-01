@@ -24,14 +24,7 @@ import android.webkit.WebSettings;
 import android.webkit.PermissionRequest;
 import android.webkit.WebView;
 import android.webkit.WebViewClient;
-import android.widget.Button;
-import android.widget.FrameLayout;
-import android.widget.LinearLayout;
-import android.widget.TextView;
 import android.widget.Toast;
-import android.view.Gravity;
-import android.view.View;
-import android.view.ViewGroup;
 
 import androidx.core.content.ContextCompat;
 import androidx.webkit.WebViewAssetLoader;
@@ -55,25 +48,10 @@ public class MainActivity extends Activity {
 
     private static final String TAG = "ARENA-X";
     private static final String START_URL = "https://appassets.androidplatform.net/assets/arena-x.html";
-    private static final String BOOT_URL = "https://appassets.androidplatform.net/assets/boot.html";
     private static final int REQ_FILE = 1001;
     private static final int REQ_MIC = 1002;
-    /* Redémarrage automatique : si deux plantages se suivent en moins de
-       trois secondes, l'application se contente de l'écran d'erreur. */
-    private static final String PREFS = "arenax-app";
-    private static final String PREF_LAST_CRASH = "lastCrash";
-    private static final long RELANCE_MIN_MS = 3000;
 
     private WebView web;
-    private FrameLayout root;
-    /* Superposition native : tant que la page n'a pas confirmé qu'elle est
-       prête, elle recouvre le WebView. On ne voit donc jamais un écran noir. */
-    private LinearLayout voile;
-    private TextView voileEtat;
-    private TextView voileDetail;
-    private View page;
-    private boolean pagePrete;
-    private boolean crashed;
     private WebViewAssetLoader assetLoader;
     private ValueCallback<Uri[]> fileCallback;
     private final VoiceInput voiceIn = new VoiceInput(this);
@@ -82,82 +60,10 @@ public class MainActivity extends Activity {
 
     /** Exécute du JavaScript dans la page, sans casser si elle est absente. */
     private void runJs(final String code) {
+        if (web == null) return;
         runOnUiThread(() -> {
-            WebView w = web;
-            if (w == null) return;
-            try { w.evaluateJavascript(code, null); } catch (Exception ignored) { }
+            try { web.evaluateJavascript(code, null); } catch (Exception ignored) { }
         });
-    }
-
-    /** Détruit la page courante, sans jamais faire tomber l'application. */
-    private void dropWeb() {
-        final WebView w = web;
-        web = null;
-        if (w == null) return;
-        try { root.removeView(w); } catch (Exception ignored) { }
-        try { w.stopLoading(); } catch (Exception ignored) { }
-        try { w.setWebChromeClient(null); } catch (Exception ignored) { }
-        try { w.destroy(); } catch (Exception ignored) { }
-    }
-
-    /** Charge la page de secours : elle n'utilise aucun script de l'appli. */
-    private void loadBootPage(final String raison) {
-        runOnUiThread(() -> {
-            try {
-                dropWeb();
-                final WebView w = new WebView(MainActivity.this);
-                w.setBackgroundColor(0xFF05060A);
-                w.getSettings().setJavaScriptEnabled(true);
-                w.setWebViewClient(new WebViewClient() {
-                    @Override
-                    public boolean shouldOverrideUrlLoading(WebView view, WebResourceRequest request) {
-                        Uri uri = request.getUrl();
-                        if (uri != null && "appassets.androidplatform.net".equals(uri.getHost())) return false;
-                        try { startActivity(new Intent(Intent.ACTION_VIEW, uri)); } catch (Exception ignored) { }
-                        return true;
-                    }
-                    @Override
-                    public boolean onRenderProcessGone(WebView view, android.webkit.RenderProcessGoneDetail detail) {
-                        /* Même l'écran de secours a cédé : on le dit, sans mourir. */
-                        try { root.removeAllViews(); } catch (Exception ignored) { }
-                        return true;
-                    }
-                });
-                w.addJavascriptInterface(new BootBridge(), "ArenaAndroid");
-                root.removeAllViews();
-                root.addView(w, new FrameLayout.LayoutParams(
-                        FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT));
-                web = w;
-                w.loadUrl(BOOT_URL + (raison == null || raison.isEmpty() ? "" :
-                        "?r=" + Uri.encode(raison.length() > 160 ? raison.substring(0, 160) : raison)));
-            } catch (Throwable t) {
-                Log.e(TAG, "page de secours impossible", t);
-                showEngineScreen(t);
-            }
-        });
-    }
-
-    /** Pont minimal de la page de secours : un seul geste utile. */
-    public class BootBridge {
-        @JavascriptInterface
-        public String platform() { return "android"; }
-
-        /** Recharge la page principale sans toucher au stockage. */
-        @JavascriptInterface
-        public void bootFix() {
-            runOnUiThread(MainActivity.this::reloadMain);
-        }
-    }
-
-    /** Recharge la page principale par-dessus : clés et historique conservés. */
-    private void reloadMain() {
-        try {
-            dropWeb();
-            startMain();
-        } catch (Throwable t) {
-            Log.e(TAG, "rechargement impossible", t);
-            loadBootPage(String.valueOf(t));
-        }
     }
 
     /** Échappe une chaîne pour la passer à evaluateJavascript. */
@@ -237,58 +143,75 @@ public class MainActivity extends Activity {
         "  } catch (err) {}" +
         "})();";
 
+    /** Message natif si le moteur d'affichage ne peut pas être créé. */
+    private void afficherEcranSecours(Throwable cause) {
+        try {
+            android.widget.LinearLayout box = new android.widget.LinearLayout(this);
+            box.setOrientation(android.widget.LinearLayout.VERTICAL);
+            box.setBackgroundColor(0xFF05060A);
+            int pad = Math.round(26 * getResources().getDisplayMetrics().density);
+            box.setPadding(pad, pad, pad, pad);
+
+            android.widget.TextView titre = new android.widget.TextView(this);
+            titre.setText("ARENA//X");
+            titre.setTextColor(0xFFE8ECF5);
+            titre.setTextSize(22);
+
+            android.widget.TextView msg = new android.widget.TextView(this);
+            String detail = cause == null ? "" : String.valueOf(cause.getMessage());
+            msg.setText("Le moteur d'affichage d'Android ne répond pas.\n\n" +
+                    "Tes clés et ton historique sont intacts. Mets « Android System WebView » " +
+                    "à jour dans le Play Store, puis relance l'application.\n\n" +
+                    (detail.length() > 200 ? detail.substring(0, 200) : detail));
+            msg.setTextColor(0xFF9AA6BD);
+            msg.setTextSize(14);
+            msg.setPadding(0, pad, 0, pad);
+
+            android.widget.Button store = new android.widget.Button(this);
+            store.setText("Ouvrir le Play Store");
+            store.setOnClickListener(v -> {
+                try {
+                    startActivity(new Intent(Intent.ACTION_VIEW,
+                            Uri.parse("market://details?id=com.google.android.webview")));
+                } catch (Exception e) {
+                    try {
+                        startActivity(new Intent(Intent.ACTION_VIEW,
+                                Uri.parse("https://play.google.com/store/apps/details?id=com.google.android.webview")));
+                    } catch (Exception ignored) { }
+                }
+            });
+
+            box.addView(titre);
+            box.addView(msg);
+            box.addView(store);
+            setContentView(box);
+        } catch (Throwable ignored) { }
+    }
+
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
-        installCrashGuard();
-        /* 1) On affiche d'ABORD un écran natif, sans le moindre WebView. Il est
-              donc visible même si le moteur d'affichage est cassé : l'utilisateur
-              voit que l'application démarre, au lieu d'un écran noir.
-           2) On construit ensuite la page principale, et elle remplace cet écran.
-              Si elle échoue, l'écran natif reste affiché avec la cause écrite. */
-        try {
-            prepare();
-            showBootingScreen();
-        } catch (Throwable t) {
-            Log.e(TAG, "prepare impossible", t);
-        }
-        /* Un court délai : l'écran natif apparaît AVANT que le WebView ne soit
-           créé, donc il est réellement visible si la création bloque. */
-        new android.os.Handler(android.os.Looper.getMainLooper()).postDelayed(() -> {
-            try {
-                if (!isFinishing()) startMain();
-            } catch (Throwable t) {
-                Log.e(TAG, "demarrage de la page impossible", t);
-                /* Le voile reste affiché et porte l'erreur : l'utilisateur peut
-                   nous la montrer au lieu de rester devant un écran noir. */
-                direVoile("La page n'a pas pu démarrer", String.valueOf(t));
-            }
-        }, 350);
-    }
 
-    /** Partie commune : racine d'affichage, chargeur d'assets, partage. */
-    private void prepare() {
         assetLoader = new WebViewAssetLoader.Builder()
                 .addPathHandler("/assets/", new WebViewAssetLoader.AssetsPathHandler(this))
                 .build();
 
         handleIntent(getIntent());
 
-        root = new FrameLayout(this);
-        root.setBackgroundColor(0xFF05060A);
-        setContentView(root);
-    }
-
-    /** Construit et affiche la page principale. Réutilisable après un incident. */
-    private void startMain() {
-        /* Créer un WebView peut échouer sur un téléphone dont le moteur
-           d'affichage est cassé, désactivé ou en cours de mise à jour. Avant,
-           cette exception tuait l'application au démarrage. Maintenant on
-           affiche un écran qui explique quoi faire. */
+        /* Une seule différence avec la 1.5 (qui s'ouvrait) : si Android refuse
+           de créer le moteur d'affichage, on affiche un message au lieu de
+           fermer l'application. Rien d'autre n'a changé. */
         try {
             web = new WebView(this);
-            web.setBackgroundColor(0xFF05060A);
-            WebSettings s = web.getSettings();
+        } catch (Throwable t) {
+            Log.e(TAG, "WebView impossible a creer", t);
+            web = null;
+            afficherEcranSecours(t);
+            return;
+        }
+        web.setBackgroundColor(0xFF05060A);
+
+        WebSettings s = web.getSettings();
         s.setJavaScriptEnabled(true);
         s.setDomStorageEnabled(true);
         s.setDatabaseEnabled(true);
@@ -301,18 +224,6 @@ public class MainActivity extends Activity {
         s.setUserAgentString(s.getUserAgentString() + " ArenaXApp/1.0");
 
         web.setWebViewClient(new WebViewClient() {
-            @Override
-            public boolean onRenderProcessGone(WebView view, android.webkit.RenderProcessGoneDetail detail) {
-                /* Le moteur de rendu Android a planté (mémoire insuffisante sur
-                   une très longue réponse). Sans cette méthode, Android ferme
-                   l'application : on la remplace par un écran de secours. */
-                crashed = true;
-                try { root.removeView(view); view.destroy(); } catch (Exception ignored) { }
-                web = null;
-                showCrashScreen(detail != null && detail.didCrash());
-                return true;
-            }
-
             @Override
             public WebResourceResponse shouldInterceptRequest(WebView view, WebResourceRequest request) {
                 return assetLoader.shouldInterceptRequest(request.getUrl());
@@ -330,14 +241,7 @@ public class MainActivity extends Activity {
 
             @Override
             public void onPageFinished(WebView view, String url) {
-                try {
-                    view.evaluateJavascript(SHIM, null);
-                    /* Confirmation immédiate : la page a été chargée. Si son
-                       script échoue ensuite, elle appelle pageErreur(). */
-                    view.evaluateJavascript(
-                        "try{(function(){var A=window.ArenaAndroid;if(A&&A.pagePrete)A.pagePrete();})()}catch(e){}",
-                        null);
-                } catch (Exception ignored) { }
+                view.evaluateJavascript(SHIM, null);
                 deliverShare();
             }
         });
@@ -408,395 +312,21 @@ public class MainActivity extends Activity {
             catch (Exception ignored) { }
         });
 
-        if (voiceOut == null) {
-            try {
-                voiceOut = new VoiceOutput(this);
-            } catch (Exception e) {
-                Log.w(TAG, "synthese vocale indisponible", e);
-                voiceOut = null;
+        voiceOut = new VoiceOutput(this);
+        voiceOut.setCallback(new VoiceOutput.Callback() {
+            /* Fin de la LECTURE : nom distinct de la fin de dictée, sinon le
+               champ de saisie se retrouvait déverrouillé au mauvais moment. */
+            @Override public void onDone(String id, boolean interrupted) {
+                runJs("window.__axOnSpeechDone && window.__axOnSpeechDone(" + interrupted + ")");
             }
-        }
-        if (voiceOut != null) {
-            try {
-                voiceOut.setCallback(new VoiceOutput.Callback() {
-                    /* Fin de la LECTURE : nom distinct de la fin de dictée, sinon le
-                       champ de saisie se retrouvait déverrouillé au mauvais moment. */
-                    @Override public void onDone(String id, boolean interrupted) {
-                        runJs("window.__axOnSpeechDone && window.__axOnSpeechDone(" + interrupted + ")");
-                    }
-                    @Override public void onStart() {
-                        /* Rien à signaler : le bouton est déjà passé en « arrêter ». */
-                    }
-                });
-            } catch (Exception e) {
-                Log.w(TAG, "lecture vocale indisponible", e);
-            }
-        }
-
-            web.addJavascriptInterface(new Bridge(), "ArenaAndroid");
-            pagePrete = false;
-            root.addView(web, new FrameLayout.LayoutParams(
-                    FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT));
-            /* Le voile natif repasse au-dessus : tant que la page n'a pas dit
-               « je suis prête », on voit un écran utile, jamais du noir. */
-            if (voile == null) showBootingScreen();
-            else voile.bringToFront();
-            web.loadUrl(START_URL);
-            /* Filet : si la page ne dit rien au bout de 12 s, on affiche la
-               raison possible au lieu de laisser « Démarrage… » indéfiniment. */
-            new android.os.Handler(android.os.Looper.getMainLooper()).postDelayed(() -> {
-                if (!pagePrete) {
-                    direVoile("La page ne répond pas encore",
-                            "Le moteur web d'Android est peut-être en cause. Tu peux mettre " +
-                            "« Android System WebView » à jour, puis relancer l'application.");
-                }
-            }, 12000);
-        } catch (Throwable t) {
-            /* Moteur d'affichage absent ou cassé : on explique au lieu de fermer. */
-            Log.e(TAG, "WebView inutilisable", t);
-            web = null;
-            showNativeFallback(t);
-        }
-    }
-
-    /** Écran de secours quand le moteur de rendu a planté : l'appli reste ouverte. */
-    private void showCrashScreen(final boolean crashed) {
-        if (isFinishing()) return;
-        root.removeAllViews();
-        LinearLayout box = new LinearLayout(this);
-        box.setOrientation(LinearLayout.VERTICAL);
-        box.setGravity(Gravity.CENTER);
-        box.setPadding(dp(28), dp(28), dp(28), dp(28));
-        box.setBackgroundColor(0xFF05060A);
-
-        TextView titre = new TextView(this);
-        titre.setText(crashed ? "L'affichage a été interrompu" : "L'affichage a manqué de mémoire");
-        titre.setTextColor(0xFFE8ECF5);
-        titre.setTextSize(20);
-        titre.setGravity(Gravity.CENTER);
-
-        TextView corps = new TextView(this);
-        corps.setText("Ton historique et tes clés sont intacts.\n\n" +
-                "C'est le moteur d'affichage d'Android qui a cédé sur une réponse trop longue, " +
-                "pas l'application. Recharge l'écran pour continuer.");
-        corps.setTextColor(0xFF9AA6BD);
-        corps.setTextSize(15);
-        corps.setGravity(Gravity.CENTER);
-        corps.setPadding(0, dp(14), 0, dp(22));
-
-        Button bouton = new Button(this);
-        bouton.setText("Recharger l'écran");
-        bouton.setOnClickListener(v -> recreate());
-
-        Button avis = new Button(this);
-        avis.setText("Un moteur d'affichage à jour évite ce plantage");
-        avis.setOnClickListener(v -> {
-            try {
-                startActivity(new Intent(android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
-                        Uri.parse("package:" + "com.google.android.webview")));
-            } catch (Exception e) {
-                try { startActivity(new Intent(android.provider.Settings.ACTION_SETTINGS)); }
-                catch (Exception ignored) { }
+            @Override public void onStart() {
+                /* Rien à signaler : le bouton est déjà passé en « arrêter ». */
             }
         });
 
-        box.addView(titre);
-        box.addView(corps);
-        box.addView(bouton);
-        box.addView(avis);
-        root.addView(box, new FrameLayout.LayoutParams(
-                FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT));
-    }
-
-    /**
-     * Le moteur d'affichage (WebView) est absent, cassé ou en cours de mise à
-     * jour. Sans ce message, l'application se fermait sans rien expliquer.
-     */
-    private void showEngineScreen(Throwable cause) {
-        if (root == null) {
-            root = new FrameLayout(this);
-            root.setBackgroundColor(0xFF05060A);
-            setContentView(root);
-        }
-        root.removeAllViews();
-        LinearLayout box = new LinearLayout(this);
-        box.setOrientation(LinearLayout.VERTICAL);
-        box.setGravity(Gravity.CENTER);
-        box.setPadding(dp(26), dp(26), dp(26), dp(26));
-
-        TextView titre = new TextView(this);
-        titre.setText("Le moteur d'affichage d'Android ne répond pas");
-        titre.setTextColor(0xFFE8ECF5);
-        titre.setTextSize(20);
-        titre.setGravity(Gravity.CENTER);
-
-        TextView corps = new TextView(this);
-        corps.setText("ARENA//X se sert de « Android System WebView », le composant qui affiche " +
-                "les pages dans toutes les applications. Il est peut-être désactivé, ou en cours " +
-                "de mise à jour.\n\nTes clés et ton historique ne sont pas touchés.\n\n" +
-                "1. Ouvre le Play Store et mets « Android System WebView » à jour.\n" +
-                "2. Dans les réglages du téléphone, vérifie qu'il n'est pas DÉSACTIVÉ.\n" +
-                "3. Reviens ici et appuie sur Réessayer.");
-        corps.setTextColor(0xFF9AA6BD);
-        corps.setTextSize(15);
-        corps.setGravity(Gravity.CENTER);
-        corps.setPadding(0, dp(14), 0, dp(22));
-
-        Button store = new Button(this);
-        store.setText("Ouvrir le Play Store");
-        store.setOnClickListener(v -> {
-            try {
-                startActivity(new Intent(Intent.ACTION_VIEW,
-                        Uri.parse("market://details?id=com.google.android.webview")));
-            } catch (Exception e) {
-                try {
-                    startActivity(new Intent(Intent.ACTION_VIEW,
-                            Uri.parse("https://play.google.com/store/apps/details?id=com.google.android.webview")));
-                } catch (Exception ignored) { }
-            }
-        });
-
-        Button reglages = new Button(this);
-        reglages.setText("Voir WebView dans les réglages");
-        reglages.setOnClickListener(v -> {
-            try {
-                startActivity(new Intent(android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
-                        Uri.parse("package:com.google.android.webview")));
-            } catch (Exception e) {
-                try { startActivity(new Intent(android.provider.Settings.ACTION_SETTINGS)); }
-                catch (Exception ignored) { }
-            }
-        });
-
-        Button reessayer = new Button(this);
-        reessayer.setText("Réessayer");
-        reessayer.setOnClickListener(v -> recreate());
-
-        box.addView(titre);
-        box.addView(corps);
-        box.addView(reessayer);
-        box.addView(store);
-        box.addView(reglages);
-        root.addView(box, new FrameLayout.LayoutParams(
-                FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT));
-    }
-
-    /**
-     * Écran affiché pendant la construction : 100 % natif, aucun WebView.
-     * Si la page principale est lente ou impossible à créer, l'utilisateur
-     * voit quand même que l'application est ouverte.
-     */
-    private void showBootingScreen() {
-        if (root == null) return;
-        pagePrete = false;
-        voile = new LinearLayout(this);
-        voile.setOrientation(LinearLayout.VERTICAL);
-        voile.setGravity(Gravity.CENTER);
-        voile.setPadding(dp(26), dp(26), dp(26), dp(26));
-        voile.setBackgroundColor(0xFF05060A);
-        voile.setClickable(true);          /* on ne clique pas « à travers » */
-
-        TextView logo = new TextView(this);
-        logo.setText("ARENA//X");
-        logo.setTextColor(0xFFE8ECF5);
-        logo.setTextSize(22);
-        logo.setGravity(Gravity.CENTER);
-
-        voileEtat = new TextView(this);
-        voileEtat.setText("Démarrage…");
-        voileEtat.setTextColor(0xFF9AA6BD);
-        voileEtat.setTextSize(15);
-        voileEtat.setGravity(Gravity.CENTER);
-        voileEtat.setPadding(0, dp(14), 0, 0);
-
-        /* Diagnostic toujours visible, même si rien d'autre ne s'affiche. */
-        TextView diag = new TextView(this);
-        diag.setText(diagnosticTexte());
-        diag.setTextColor(0xFF6B7488);
-        diag.setTextSize(11);
-        diag.setGravity(Gravity.CENTER);
-        diag.setPadding(0, dp(10), 0, 0);
-        diag.setTextIsSelectable(true);
-
-        voileDetail = new TextView(this);
-        voileDetail.setTextColor(0xFF6B7488);
-        voileDetail.setTextSize(11);
-        voileDetail.setGravity(Gravity.CENTER);
-        voileDetail.setPadding(0, dp(10), 0, 0);
-        voileDetail.setVisibility(View.GONE);
-        voileDetail.setTextIsSelectable(true);   /* on peut copier l'erreur */
-
-        voile.addView(logo);
-        voile.addView(voileEtat);
-        voile.addView(diag);
-        voile.addView(voileDetail);
-        root.addView(voile, new FrameLayout.LayoutParams(
-                FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT));
-    }
-
-    /**
-     * Petit rapport lisible sur l'état du moteur d'affichage. Affiché dès le
-     * démarrage : si l'application ne va pas plus loin, l'utilisateur voit
-     * au moins la version de WebView et du paquet, et peut les montrer.
-     */
-    private String diagnosticTexte() {
-        StringBuilder b = new StringBuilder();
-        try {
-            b.append("WebView : ");
-            android.content.pm.PackageInfo wv = android.webkit.WebView.getCurrentWebViewPackage();
-            b.append(wv == null ? "aucun moteur installé" :
-                    String.valueOf(wv.packageName) + " " + String.valueOf(wv.versionName));
-        } catch (Throwable t) {
-            b.append("inconnu (" + t.getClass().getSimpleName() + ")");
-        }
-        try {
-            android.content.pm.PackageInfo moi = getPackageManager().getPackageInfo(getPackageName(), 0);
-            b.append("\nVersion : ").append(moi.versionName)
-             .append(" (").append(moi.versionCode).append(")");
-        } catch (Throwable ignored) { }
-        try {
-            b.append("\nAndroid : ").append(android.os.Build.VERSION.RELEASE)
-             .append(" · ").append(android.os.Build.MANUFACTURER)
-             .append(" ").append(android.os.Build.MODEL);
-        } catch (Throwable ignored) { }
-        return b.toString();
-    }
-
-    /** Écrit un état (et un détail lisible) sur le voile natif. */
-    private void direVoile(final String etat, final String detail) {
-        runOnUiThread(() -> {
-            try {
-                if (voileEtat != null && etat != null) voileEtat.setText(etat);
-                if (voileDetail != null && detail != null && !detail.isEmpty()) {
-                    voileDetail.setText(detail.length() > 400 ? detail.substring(0, 400) : detail);
-                    voileDetail.setVisibility(View.VISIBLE);
-                }
-            } catch (Exception ignored) { }
-        });
-    }
-
-    /** Retire le voile : la page a confirmé qu'elle est prête. */
-    private void leverVoile() {
-        runOnUiThread(() -> {
-            try {
-                ViewGroup parent = voile == null ? null : (ViewGroup) voile.getParent();
-                if (parent != null) parent.removeView(voile);
-            } catch (Exception ignored) { }
-            voile = null;
-            voileEtat = null;
-            voileDetail = null;
-        });
-    }
-
-    /**
-     * Secours SANS WebView : visible même si le moteur d'affichage est hors
-     * service. C'est le dernier filet de l'application.
-     */
-    private void showNativeFallback(Throwable cause) {
-        if (root == null) {
-            root = new FrameLayout(this);
-            root.setBackgroundColor(0xFF05060A);
-            setContentView(root);
-        }
-        root.removeAllViews();
-        LinearLayout box = new LinearLayout(this);
-        box.setOrientation(LinearLayout.VERTICAL);
-        box.setGravity(Gravity.CENTER);
-        box.setPadding(dp(26), dp(26), dp(26), dp(26));
-
-        TextView titre = new TextView(this);
-        titre.setText("L'application est ouverte, mais la page n'a pas pu démarrer");
-        titre.setTextColor(0xFFE8ECF5);
-        titre.setTextSize(19);
-        titre.setGravity(Gravity.CENTER);
-
-        TextView corps = new TextView(this);
-        corps.setText("Tes clés et ton historique ne sont pas effacés.\n\n" +
-                diagnosticTexte() + "\n\n" +
-                "Si le moteur web est absent ou cassé, mets « Android System WebView » à jour " +
-                "dans le Play Store, puis appuie sur Réessayer.\n\n" +
-                (cause == null ? "" : "Détail : " + String.valueOf(cause.getMessage()).substring(0,
-                        Math.min(160, String.valueOf(cause.getMessage()).length()))));
-        corps.setTextColor(0xFF9AA6BD);
-        corps.setTextSize(14);
-        corps.setGravity(Gravity.CENTER);
-        corps.setPadding(0, dp(14), 0, dp(22));
-        corps.setTextIsSelectable(true);
-
-        Button reessayer = new Button(this);
-        reessayer.setText("Réessayer");
-        reessayer.setOnClickListener(v -> {
-            try {
-                showBootingScreen();
-                startMain();
-            } catch (Throwable t) {
-                showNativeFallback(t);
-            }
-        });
-
-        Button store = new Button(this);
-        store.setText("Mettre WebView à jour");
-        store.setOnClickListener(v -> {
-            try {
-                startActivity(new Intent(Intent.ACTION_VIEW,
-                        Uri.parse("market://details?id=com.google.android.webview")));
-            } catch (Exception e) {
-                try {
-                    startActivity(new Intent(Intent.ACTION_VIEW,
-                            Uri.parse("https://play.google.com/store/apps/details?id=com.google.android.webview")));
-                } catch (Exception ignored) { }
-            }
-        });
-
-        Button reglages = new Button(this);
-        reglages.setText("Voir WebView dans les réglages");
-        reglages.setOnClickListener(v -> {
-            try {
-                startActivity(new Intent(android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
-                        Uri.parse("package:com.google.android.webview")));
-            } catch (Exception e) {
-                try { startActivity(new Intent(android.provider.Settings.ACTION_SETTINGS)); }
-                catch (Exception ignored) { }
-            }
-        });
-
-        box.addView(titre);
-        box.addView(corps);
-        box.addView(reessayer);
-        box.addView(store);
-        box.addView(reglages);
-        root.addView(box, new FrameLayout.LayoutParams(
-                FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT));
-    }
-
-    private int dp(int v) { return Math.round(v * getResources().getDisplayMetrics().density); }
-
-    /**
-     * Filet de sécurité : sans lui, la moindre exception Java non prévue tue le
-     * processus et Android affiche « l'application s'est fermée car elle comporte
-     * un bug ». Ici, on note la cause dans un fichier, puis on relance l'écran
-     * (une seule fois : si ça se reproduit tout de suite, on s'arrête).
-     */
-    private void installCrashGuard() {
-        final Thread.UncaughtExceptionHandler precedent = Thread.getDefaultUncaughtExceptionHandler();
-        Thread.setDefaultUncaughtExceptionHandler((thread, error) -> {
-            String trace = Log.getStackTraceString(error);
-            try {
-                File f = new File(getFilesDir(), "derniere-erreur.txt");
-                try (FileOutputStream out = new FileOutputStream(f)) {
-                    out.write((error.getClass().getName() + "\n" + trace).getBytes(StandardCharsets.UTF_8));
-                }
-            } catch (Exception ignored) { }
-            Log.e(TAG, "erreur non rattrapée", error);
-
-            /* On n'essaie PAS de relancer l'écran ici : une relance immédiate
-               peut boucler à l'infini si le démarrage est lent, et l'écran ne
-               s'ouvre alors jamais. On laisse Android afficher l'application
-               comme arrêtée ; au lancement suivant, la cause est dans le
-               fichier « derniere-erreur.txt ». */
-            if (precedent != null) precedent.uncaughtException(thread, error);
-            else android.os.Process.killProcess(android.os.Process.myPid());
-        });
+        web.addJavascriptInterface(new Bridge(), "ArenaAndroid");
+        setContentView(web);
+        web.loadUrl(START_URL);
     }
 
     @Override
@@ -830,12 +360,10 @@ public class MainActivity extends Activity {
 
     @Override
     public void onBackPressed() {
-        try {
-            if (web != null && web.canGoBack()) {
-                web.goBack();
-                return;
-            }
-        } catch (Exception ignored) { }
+        if (web != null && web.canGoBack()) {
+            web.goBack();
+            return;
+        }
         super.onBackPressed();
     }
 
@@ -848,14 +376,14 @@ public class MainActivity extends Activity {
 
     @Override
     protected void onPause() {
-        try { if (web != null) web.onPause(); } catch (Exception ignored) { }
+        if (web != null) web.onPause();
         super.onPause();
     }
 
     @Override
     protected void onResume() {
         super.onResume();
-        try { if (web != null) web.onResume(); } catch (Exception ignored) { }
+        if (web != null) web.onResume();
     }
 
     @Override
@@ -946,22 +474,6 @@ public class MainActivity extends Activity {
         @JavascriptInterface
         public String version() {
             return "1.0";
-        }
-
-        /**
-         * Appelée par la page dès qu'elle est affichée : c'est la preuve que le
-         * moteur web fonctionne. Le voile natif se retire alors, et pas avant.
-         */
-        @JavascriptInterface
-        public void pagePrete() {
-            pagePrete = true;
-            leverVoile();
-        }
-
-        /** La page a échoué : on affiche le message sur le voile natif. */
-        @JavascriptInterface
-        public void pageErreur(final String message) {
-            direVoile("La page a échoué", message);
         }
 
         /**

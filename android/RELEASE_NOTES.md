@@ -1,4 +1,24 @@
-## ARENA//X pour Android — version 1.13
+## ARENA//X pour Android — version 1.14
+
+**Retour au code de la 1.5, celui qui s'ouvrait sur ton téléphone.**
+
+Entre la 1.5 et la 1.13, j'avais ajouté 589 lignes dans le fichier Android
+central. L'application ne s'ouvrait plus. Je suis donc revenu **à l'identique**
+au code de la 1.5, et je n'ai ajouté qu'**une seule chose** : si Android refuse
+de créer le moteur d'affichage, un message s'affiche au lieu de fermer
+l'application.
+
+**Ce qui est conservé de tes demandes :**
+- les bandes blanches sont corrigées (rendu de la mise en forme pendant l'écriture) ;
+- le mode gratuit passe d'abord par Groq, qui ne tombe plus en erreur 429 ;
+- les messages d'erreur sont honnêtes (modèle retiré, quota, page HTML) ;
+- le texte incomplet qui bloquait l'application ne la bloque plus.
+
+**Ce qui n'est plus là :** tous les écrans intermédiaires que j'avais ajoutés
+entre-temps (voile de démarrage, diagnostic, écran de secours web).
+
+APK autonome : l'interface complète est embarquée dans l'application, aucun
+serveur, aucun compte à créer pour l'ouvrir.
 
 **Si le fichier APK ne s'ouvre pas du tout quand tu appuies dessus**
 (rien ne se passe, ou Android dit qu'il ne peut pas l'ouvrir), ce n'est pas

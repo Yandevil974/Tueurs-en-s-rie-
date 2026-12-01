@@ -20,57 +20,39 @@ import java.util.ArrayList;
  */
 final class VoiceInput {
 
-    /* Sur Android 12+, un contexte d'ACTIVITÉ fait planter createSpeechRecognizer()
-       quand l'activité n'est pas au premier plan. Le contexte d'application
-       fonctionne dans tous les cas ; seul le résultat doit revenir sur le fil
-       principal, ce que MainActivity fait déjà via runOnUiThread. */
-    private final android.content.Context context;
-
     interface Callback {
         /** @param text la transcription, ou "" en cas d'échec
          *  @param error message lisible, ou "" si tout va bien */
         void onResult(String text, String error, boolean finalResult);
     }
 
+    private final android.app.Activity activity;
     private SpeechRecognizer recognizer;
     private Callback callback;
 
     VoiceInput(android.app.Activity activity) {
-        this.context = activity.getApplicationContext();
+        this.activity = activity;
     }
 
     boolean available() {
-        try {
-            return SpeechRecognizer.isRecognitionAvailable(context);
-        } catch (Exception e) {
-            return false;
-        }
-    }
-
-    /** Remonte un résultat au WebView sans jamais laisser filer une exception. */
-    private static void safe(Callback cb, String text, String error, boolean fin) {
-        try {
-            cb.onResult(text == null ? "" : text, error == null ? "" : error, fin);
-        } catch (Exception ignored) {
-            /* Un rappel qui échoue ne doit pas tuer l'application. */
-        }
+        return SpeechRecognizer.isRecognitionAvailable(activity);
     }
 
     void start(final Callback cb) {
         this.callback = cb;
         if (!available()) {
-            safe(cb, "", "Reconnaissance vocale indisponible sur ce téléphone. Installe « Reconnaissance vocale et synthèse » dans le Play Store.", true);
+            cb.onResult("", "Reconnaissance vocale indisponible sur ce téléphone. Installe « Reconnaissance vocale et synthèse » dans le Play Store.", true);
             return;
         }
         stop();
         try {
-            recognizer = SpeechRecognizer.createSpeechRecognizer(context);
+            recognizer = SpeechRecognizer.createSpeechRecognizer(activity);
         } catch (Exception e) {
-            safe(cb, "", "Impossible de démarrer le micro : " + e.getMessage(), true);
+            cb.onResult("", "Impossible de démarrer le micro : " + e.getMessage(), true);
             return;
         }
         recognizer.setRecognitionListener(new RecognitionListener() {
-            @Override public void onReadyForSpeech(Bundle params) { safe(cb, "", "", false); }
+            @Override public void onReadyForSpeech(Bundle params) { cb.onResult("", "", false); }
             @Override public void onBeginningOfSpeech() { }
             @Override public void onRmsChanged(float rmsdB) { }
             @Override public void onBufferReceived(byte[] buffer) { }
@@ -78,20 +60,18 @@ final class VoiceInput {
 
             @Override
             public void onError(int error) {
-                safe(cb, "", errorMessage(error), true);
+                cb.onResult("", errorMessage(error), true);
             }
 
             @Override
             public void onResults(Bundle results) {
-                safe(cb, best(results), "", true);
+                cb.onResult(best(results), "", true);
             }
 
             @Override
             public void onPartialResults(Bundle partialResults) {
-                try {
-                    String t = best(partialResults);
-                    if (t != null && !t.isEmpty()) safe(cb, t, "", false);
-                } catch (Exception ignored) { }
+                String t = best(partialResults);
+                if (!t.isEmpty()) cb.onResult(t, "", false);
             }
 
             @Override public void onEvent(int eventType, Bundle params) { }
@@ -106,7 +86,7 @@ final class VoiceInput {
         try {
             recognizer.startListening(intent);
         } catch (Exception e) {
-            safe(cb, "", "Micro refusé : " + e.getMessage(), true);
+            cb.onResult("", "Micro refusé : " + e.getMessage(), true);
         }
     }
 

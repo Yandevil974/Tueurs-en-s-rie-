@@ -49,12 +49,10 @@ final class VoiceOutput implements TextToSpeech.OnInitListener {
             } catch (Exception ignored) { }
             tts.setOnUtteranceProgressListener(new UtteranceProgressListener() {
                 @Override public void onStart(String id) {
-                    try {
-                        if (!active) {
-                            active = true;
-                            if (callback != null) callback.onStart();
-                        }
-                    } catch (Exception ignored) { }
+                    if (!active) {
+                        active = true;
+                        if (callback != null) callback.onStart();
+                    }
                 }
                 @Override public void onDone(String id) { chunkDone(id, false); }
                 @Override public void onError(String id) { chunkDone(id, true); }
@@ -88,11 +86,7 @@ final class VoiceOutput implements TextToSpeech.OnInitListener {
         if (!pending.isEmpty()) return;   /* il reste des morceaux à lire */
         if (!active) return;
         active = false;
-        try {
-            if (callback != null) callback.onDone(id, false);
-        } catch (Exception ignored) {
-            /* Le rappel JavaScript ne doit pas tuer le processus. */
-        }
+        if (callback != null) callback.onDone(id, false);
     }
 
     void speak(String text) {
@@ -122,9 +116,7 @@ final class VoiceOutput implements TextToSpeech.OnInitListener {
         if (tts != null) {
             try { tts.stop(); } catch (Exception ignored) { }
         }
-        if (was && callback != null) {
-            try { callback.onDone(null, true); } catch (Exception ignored) { }
-        }
+        if (was && callback != null) callback.onDone(null, true);
     }
 
     void shutdown() {
