@@ -54,6 +54,8 @@ jobs:
             tail -80 /tmp/gradle.log || true
             echo "== erreurs =="
             grep -nE "error:|e: |FAILURE|What went wrong" /tmp/gradle.log | head -30 || true
+            echo "== journal complet (fin) =="
+            tail -120 /tmp/gradle.log | sed 's/^/LOG| /'
             exit 1
           fi
           echo "== contenu =="
