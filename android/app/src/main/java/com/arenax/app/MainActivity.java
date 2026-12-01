@@ -30,6 +30,8 @@ import android.widget.LinearLayout;
 import android.widget.TextView;
 import android.widget.Toast;
 import android.view.Gravity;
+import android.view.View;
+import android.view.ViewGroup;
 
 import androidx.core.content.ContextCompat;
 import androidx.webkit.WebViewAssetLoader;
@@ -64,6 +66,13 @@ public class MainActivity extends Activity {
 
     private WebView web;
     private FrameLayout root;
+    /* Superposition native : tant que la page n'a pas confirmé qu'elle est
+       prête, elle recouvre le WebView. On ne voit donc jamais un écran noir. */
+    private LinearLayout voile;
+    private TextView voileEtat;
+    private TextView voileDetail;
+    private View page;
+    private boolean pagePrete;
     private boolean crashed;
     private WebViewAssetLoader assetLoader;
     private ValueCallback<Uri[]> fileCallback;
@@ -250,7 +259,9 @@ public class MainActivity extends Activity {
                 if (!isFinishing()) startMain();
             } catch (Throwable t) {
                 Log.e(TAG, "demarrage de la page impossible", t);
-                showNativeFallback(t);
+                /* Le voile reste affiché et porte l'erreur : l'utilisateur peut
+                   nous la montrer au lieu de rester devant un écran noir. */
+                direVoile("La page n'a pas pu démarrer", String.valueOf(t));
             }
         }, 350);
     }
@@ -319,7 +330,14 @@ public class MainActivity extends Activity {
 
             @Override
             public void onPageFinished(WebView view, String url) {
-                view.evaluateJavascript(SHIM, null);
+                try {
+                    view.evaluateJavascript(SHIM, null);
+                    /* Confirmation immédiate : la page a été chargée. Si son
+                       script échoue ensuite, elle appelle pageErreur(). */
+                    view.evaluateJavascript(
+                        "try{(function(){var A=window.ArenaAndroid;if(A&&A.pagePrete)A.pagePrete();})()}catch(e){}",
+                        null);
+                } catch (Exception ignored) { }
                 deliverShare();
             }
         });
@@ -416,10 +434,23 @@ public class MainActivity extends Activity {
         }
 
             web.addJavascriptInterface(new Bridge(), "ArenaAndroid");
-            root.removeAllViews();
+            pagePrete = false;
             root.addView(web, new FrameLayout.LayoutParams(
                     FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT));
+            /* Le voile natif repasse au-dessus : tant que la page n'a pas dit
+               « je suis prête », on voit un écran utile, jamais du noir. */
+            if (voile == null) showBootingScreen();
+            else voile.bringToFront();
             web.loadUrl(START_URL);
+            /* Filet : si la page ne dit rien au bout de 12 s, on affiche la
+               raison possible au lieu de laisser « Démarrage… » indéfiniment. */
+            new android.os.Handler(android.os.Looper.getMainLooper()).postDelayed(() -> {
+                if (!pagePrete) {
+                    direVoile("La page ne répond pas encore",
+                            "Le moteur web d'Android est peut-être en cause. Tu peux mettre " +
+                            "« Android System WebView » à jour, puis relancer l'application.");
+                }
+            }, 12000);
         } catch (Throwable t) {
             /* Moteur d'affichage absent ou cassé : on explique au lieu de fermer. */
             Log.e(TAG, "WebView inutilisable", t);
@@ -557,11 +588,13 @@ public class MainActivity extends Activity {
      */
     private void showBootingScreen() {
         if (root == null) return;
-        root.removeAllViews();
-        LinearLayout box = new LinearLayout(this);
-        box.setOrientation(LinearLayout.VERTICAL);
-        box.setGravity(Gravity.CENTER);
-        box.setPadding(dp(28), dp(28), dp(28), dp(28));
+        pagePrete = false;
+        voile = new LinearLayout(this);
+        voile.setOrientation(LinearLayout.VERTICAL);
+        voile.setGravity(Gravity.CENTER);
+        voile.setPadding(dp(26), dp(26), dp(26), dp(26));
+        voile.setBackgroundColor(0xFF05060A);
+        voile.setClickable(true);          /* on ne clique pas « à travers » */
 
         TextView logo = new TextView(this);
         logo.setText("ARENA//X");
@@ -569,18 +602,51 @@ public class MainActivity extends Activity {
         logo.setTextSize(22);
         logo.setGravity(Gravity.CENTER);
 
-        TextView etat = new TextView(this);
-        etat.setText("Démarrage…");
-        etat.setTextColor(0xFF9AA6BD);
-        etat.setTextSize(15);
-        etat.setGravity(Gravity.CENTER);
-        etat.setPadding(0, dp(14), 0, 0);
-        etat.setTag("etat-demarrage");
+        voileEtat = new TextView(this);
+        voileEtat.setText("Démarrage…");
+        voileEtat.setTextColor(0xFF9AA6BD);
+        voileEtat.setTextSize(15);
+        voileEtat.setGravity(Gravity.CENTER);
+        voileEtat.setPadding(0, dp(14), 0, 0);
 
-        box.addView(logo);
-        box.addView(etat);
-        root.addView(box, new FrameLayout.LayoutParams(
+        voileDetail = new TextView(this);
+        voileDetail.setTextColor(0xFF6B7488);
+        voileDetail.setTextSize(11);
+        voileDetail.setGravity(Gravity.CENTER);
+        voileDetail.setPadding(0, dp(10), 0, 0);
+        voileDetail.setVisibility(View.GONE);
+
+        voile.addView(logo);
+        voile.addView(voileEtat);
+        voile.addView(voileDetail);
+        root.addView(voile, new FrameLayout.LayoutParams(
                 FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT));
+    }
+
+    /** Écrit un état (et un détail lisible) sur le voile natif. */
+    private void direVoile(final String etat, final String detail) {
+        runOnUiThread(() -> {
+            try {
+                if (voileEtat != null && etat != null) voileEtat.setText(etat);
+                if (voileDetail != null && detail != null && !detail.isEmpty()) {
+                    voileDetail.setText(detail.length() > 400 ? detail.substring(0, 400) : detail);
+                    voileDetail.setVisibility(View.VISIBLE);
+                }
+            } catch (Exception ignored) { }
+        });
+    }
+
+    /** Retire le voile : la page a confirmé qu'elle est prête. */
+    private void leverVoile() {
+        runOnUiThread(() -> {
+            try {
+                ViewGroup parent = voile == null ? null : (ViewGroup) voile.getParent();
+                if (parent != null) parent.removeView(voile);
+            } catch (Exception ignored) { }
+            voile = null;
+            voileEtat = null;
+            voileDetail = null;
+        });
     }
 
     /**
@@ -839,6 +905,22 @@ public class MainActivity extends Activity {
         @JavascriptInterface
         public String version() {
             return "1.0";
+        }
+
+        /**
+         * Appelée par la page dès qu'elle est affichée : c'est la preuve que le
+         * moteur web fonctionne. Le voile natif se retire alors, et pas avant.
+         */
+        @JavascriptInterface
+        public void pagePrete() {
+            pagePrete = true;
+            leverVoile();
+        }
+
+        /** La page a échoué : on affiche le message sur le voile natif. */
+        @JavascriptInterface
+        public void pageErreur(final String message) {
+            direVoile("La page a échoué", message);
         }
 
         /**

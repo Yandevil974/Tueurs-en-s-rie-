@@ -1,4 +1,4 @@
-## ARENA//X pour Android — version 1.10
+## ARENA//X pour Android — version 1.11
 
 APK autonome : l'interface complète est embarquée dans l'application, aucun serveur, aucun compte à créer pour l'ouvrir.
 
@@ -13,6 +13,15 @@ accepte la mise à jour, et tes clés, ton historique et tes réglages sont cons
 Désinstaller efface TOUT le dossier de l'application et il n'y a aucune récupération
 possible. Le message « désinstalle d'abord » des versions 1.2 et 1.3 était **faux** :
 la signature est stable depuis la 1.1, la mise à jour passe toute seule.
+
+**Nouveautés de la 1.11 — diagnostic visible et écran de démarrage honnête**
+- Un **écran natif reste affiché par-dessus** la page tant qu'elle n'a pas
+  confirmé qu'elle est prête. Plus jamais d'écran noir : soit l'application
+  s'ouvre, soit elle affiche **la cause exacte**.
+- Si la page échoue, son erreur s'affiche en clair sur cet écran natif
+  (lisible même si le rendu de la page est cassé).
+- Si rien ne répond au bout de 12 secondes, un message propose de mettre
+  WebView à jour au lieu de laisser « Démarrage… » pour toujours.
 
 **Nouveautés de la 1.10 — la vraie cause du « ça ne s'ouvre pas »**
 - **Trouvée et reproduite** : quand le stockage du téléphone est saturé,

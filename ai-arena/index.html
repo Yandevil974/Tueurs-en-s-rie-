@@ -8128,11 +8128,25 @@ body.drawer-open { overflow: hidden; }
 
   /* Filet de démarrage : si `init` échoue avant d'avoir affiché l'interface,
      l'écran restait noir. On affiche un message utile et un bouton. */
+  /* Prévient la coque Android : elle affiche l'erreur sur son écran natif,
+     lisible même si le rendu de la page est cassé. */
+  function signalerErreur(e) {
+    var txt = String((e && (e.stack || e.message)) || e);
+    try {
+      var A = window.ArenaAndroid;
+      if (A && A.pageErreur) A.pageErreur(txt.slice(0, 400));
+    } catch (err) { }
+  }
   function initGuarded() {
     try {
       init();
       window.__axReady = true;
+      try {
+        var A = window.ArenaAndroid;
+        if (A && A.pagePrete) A.pagePrete();
+      } catch (err) { }
     } catch (e) {
+      signalerErreur(e);
       try {
         document.body.innerHTML = '<div style="padding:28px;font-family:system-ui,sans-serif;' +
           'background:#05060A;color:#E8ECF5;min-height:100vh;box-sizing:border-box">' +
@@ -8149,6 +8163,9 @@ body.drawer-open { overflow: hidden; }
       } catch (err) { /* écran de secours natif dans l'application Android */ }
     }
   }
+  window.addEventListener("error", function (ev) {
+    try { signalerErreur(ev && (ev.error || ev.message)); } catch (e) { }
+  });
   if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", initGuarded);
   else initGuarded();
   /* Point d'entrée de test (console du navigateur, vérifications automatiques).
