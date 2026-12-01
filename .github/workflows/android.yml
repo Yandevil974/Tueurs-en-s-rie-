@@ -42,8 +42,8 @@ jobs:
             find . -name "*.apk" -not -path "*/intermediates/*" | head -20
             echo "== dossier de sortie =="
             ls -R android/app/build/outputs 2>/dev/null | head -40 || echo "pas de dossier outputs"
-            echo "== fin du journal gradle =="
-            tail -c 2500 /tmp/gradle.log 2>/dev/null || true
+            echo "== erreurs =="
+            grep -nE "^e: |error:|What went wrong" -A 6 /tmp/gradle.log 2>/dev/null | head -60 || true
           } > /tmp/ou.txt
           sed 's/^/!! /' /tmp/ou.txt | head -50
 
