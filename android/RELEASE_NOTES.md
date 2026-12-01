@@ -1,4 +1,4 @@
-## ARENA//X pour Android — version 1.8
+## ARENA//X pour Android — version 1.9
 
 APK autonome : l'interface complète est embarquée dans l'application, aucun serveur, aucun compte à créer pour l'ouvrir.
 
@@ -13,6 +13,18 @@ accepte la mise à jour, et tes clés, ton historique et tes réglages sont cons
 Désinstaller efface TOUT le dossier de l'application et il n'y a aucune récupération
 possible. Le message « désinstalle d'abord » des versions 1.2 et 1.3 était **faux** :
 la signature est stable depuis la 1.1, la mise à jour passe toute seule.
+
+**Nouveautés de la 1.9 — l'écran s'affiche avant même le moteur web**
+- **Cause probable du « ça ne s'ouvre pas »** : une relance automatique ajoutée
+  en 1.7 pouvait boucler sans fin. Elle est **supprimée**.
+- L'application affiche désormais un **écran natif immédiat** (« ARENA//X —
+  Démarrage… ») qui ne dépend pas de WebView. Si le moteur web est cassé,
+  cet écran reste, avec un message clair et trois boutons : **Réessayer**,
+  **Mettre WebView à jour**, **Voir WebView dans les réglages**.
+- La page web est construite **350 ms après** cet écran : si elle bloque,
+  tu vois tout de même que l'application est ouverte.
+- Guide `DIAGNOSTIC.md` ajouté : comment trouver la vraie cause et lire le
+  rapport de bug Android, en 2 minutes.
 
 **Nouveautés de la 1.8 — l'application s'ouvre toujours**
 

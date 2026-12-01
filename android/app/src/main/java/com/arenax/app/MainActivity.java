@@ -232,15 +232,27 @@ public class MainActivity extends Activity {
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
         installCrashGuard();
-        /* Un plantage pendant le démarrage ne doit JAMAIS fermer l'application :
-           on affiche l'écran de secours, qui reste utilisable. */
+        /* 1) On affiche d'ABORD un écran natif, sans le moindre WebView. Il est
+              donc visible même si le moteur d'affichage est cassé : l'utilisateur
+              voit que l'application démarre, au lieu d'un écran noir.
+           2) On construit ensuite la page principale, et elle remplace cet écran.
+              Si elle échoue, l'écran natif reste affiché avec la cause écrite. */
         try {
             prepare();
-            startMain();
+            showBootingScreen();
         } catch (Throwable t) {
-            Log.e(TAG, "demarrage impossible", t);
-            loadBootPage(String.valueOf(t));
+            Log.e(TAG, "prepare impossible", t);
         }
+        /* Un court délai : l'écran natif apparaît AVANT que le WebView ne soit
+           créé, donc il est réellement visible si la création bloque. */
+        new android.os.Handler(android.os.Looper.getMainLooper()).postDelayed(() -> {
+            try {
+                if (!isFinishing()) startMain();
+            } catch (Throwable t) {
+                Log.e(TAG, "demarrage de la page impossible", t);
+                showNativeFallback(t);
+            }
+        }, 350);
     }
 
     /** Partie commune : racine d'affichage, chargeur d'assets, partage. */
@@ -412,7 +424,7 @@ public class MainActivity extends Activity {
             /* Moteur d'affichage absent ou cassé : on explique au lieu de fermer. */
             Log.e(TAG, "WebView inutilisable", t);
             web = null;
-            showEngineScreen(t);
+            showNativeFallback(t);
         }
     }
 
@@ -538,6 +550,118 @@ public class MainActivity extends Activity {
                 FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT));
     }
 
+    /**
+     * Écran affiché pendant la construction : 100 % natif, aucun WebView.
+     * Si la page principale est lente ou impossible à créer, l'utilisateur
+     * voit quand même que l'application est ouverte.
+     */
+    private void showBootingScreen() {
+        if (root == null) return;
+        root.removeAllViews();
+        LinearLayout box = new LinearLayout(this);
+        box.setOrientation(LinearLayout.VERTICAL);
+        box.setGravity(Gravity.CENTER);
+        box.setPadding(dp(28), dp(28), dp(28), dp(28));
+
+        TextView logo = new TextView(this);
+        logo.setText("ARENA//X");
+        logo.setTextColor(0xFFE8ECF5);
+        logo.setTextSize(22);
+        logo.setGravity(Gravity.CENTER);
+
+        TextView etat = new TextView(this);
+        etat.setText("Démarrage…");
+        etat.setTextColor(0xFF9AA6BD);
+        etat.setTextSize(15);
+        etat.setGravity(Gravity.CENTER);
+        etat.setPadding(0, dp(14), 0, 0);
+        etat.setTag("etat-demarrage");
+
+        box.addView(logo);
+        box.addView(etat);
+        root.addView(box, new FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT));
+    }
+
+    /**
+     * Secours SANS WebView : visible même si le moteur d'affichage est hors
+     * service. C'est le dernier filet de l'application.
+     */
+    private void showNativeFallback(Throwable cause) {
+        if (root == null) {
+            root = new FrameLayout(this);
+            root.setBackgroundColor(0xFF05060A);
+            setContentView(root);
+        }
+        root.removeAllViews();
+        LinearLayout box = new LinearLayout(this);
+        box.setOrientation(LinearLayout.VERTICAL);
+        box.setGravity(Gravity.CENTER);
+        box.setPadding(dp(26), dp(26), dp(26), dp(26));
+
+        TextView titre = new TextView(this);
+        titre.setText("L'application est ouverte, mais la page n'a pas pu démarrer");
+        titre.setTextColor(0xFFE8ECF5);
+        titre.setTextSize(19);
+        titre.setGravity(Gravity.CENTER);
+
+        TextView corps = new TextView(this);
+        corps.setText("Tes clés et ton historique ne sont pas effacés.\n\n" +
+                "Cause probable : « Android System WebView » est cassé, désactivé ou en cours " +
+                "de mise à jour. Mets-le à jour dans le Play Store, puis appuie sur Réessayer.\n\n" +
+                (cause == null ? "" : "Détail : " + String.valueOf(cause.getMessage()).substring(0,
+                        Math.min(160, String.valueOf(cause.getMessage()).length()))));
+        corps.setTextColor(0xFF9AA6BD);
+        corps.setTextSize(14);
+        corps.setGravity(Gravity.CENTER);
+        corps.setPadding(0, dp(14), 0, dp(22));
+
+        Button reessayer = new Button(this);
+        reessayer.setText("Réessayer");
+        reessayer.setOnClickListener(v -> {
+            try {
+                showBootingScreen();
+                startMain();
+            } catch (Throwable t) {
+                showNativeFallback(t);
+            }
+        });
+
+        Button store = new Button(this);
+        store.setText("Mettre WebView à jour");
+        store.setOnClickListener(v -> {
+            try {
+                startActivity(new Intent(Intent.ACTION_VIEW,
+                        Uri.parse("market://details?id=com.google.android.webview")));
+            } catch (Exception e) {
+                try {
+                    startActivity(new Intent(Intent.ACTION_VIEW,
+                            Uri.parse("https://play.google.com/store/apps/details?id=com.google.android.webview")));
+                } catch (Exception ignored) { }
+            }
+        });
+
+        Button reglages = new Button(this);
+        reglages.setText("Voir WebView dans les réglages");
+        reglages.setOnClickListener(v -> {
+            try {
+                startActivity(new Intent(android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                        Uri.parse("package:com.google.android.webview")));
+            } catch (Exception e) {
+                try { startActivity(new Intent(android.provider.Settings.ACTION_SETTINGS)); }
+                catch (Exception ignored) { }
+            }
+        });
+
+        box.addView(titre);
+        box.addView(corps);
+        box.addView(reessayer);
+        box.addView(store);
+        box.addView(reglages);
+        root.addView(box, new FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT));
+    }
+
     private int dp(int v) { return Math.round(v * getResources().getDisplayMetrics().density); }
 
     /**
@@ -558,20 +682,11 @@ public class MainActivity extends Activity {
             } catch (Exception ignored) { }
             Log.e(TAG, "erreur non rattrapée", error);
 
-            long now = System.currentTimeMillis();
-            long last = getSharedPreferences(PREFS, MODE_PRIVATE).getLong(PREF_LAST_CRASH, 0L);
-            getSharedPreferences(PREFS, MODE_PRIVATE).edit().putLong(PREF_LAST_CRASH, now).apply();
-
-            if (now - last > RELANCE_MIN_MS) {
-                try {
-                    /* L'écran se réouvre : clés et historique sont intacts. */
-                    Intent again = new Intent(this, MainActivity.class);
-                    again.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TOP);
-                    startActivity(again);
-                    android.os.Process.killProcess(android.os.Process.myPid());
-                    return;
-                } catch (Exception ignored) { }
-            }
+            /* On n'essaie PAS de relancer l'écran ici : une relance immédiate
+               peut boucler à l'infini si le démarrage est lent, et l'écran ne
+               s'ouvre alors jamais. On laisse Android afficher l'application
+               comme arrêtée ; au lancement suivant, la cause est dans le
+               fichier « derniere-erreur.txt ». */
             if (precedent != null) precedent.uncaughtException(thread, error);
             else android.os.Process.killProcess(android.os.Process.myPid());
         });
