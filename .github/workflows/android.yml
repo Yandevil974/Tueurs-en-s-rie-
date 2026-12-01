@@ -73,7 +73,10 @@ jobs:
           name: gradle-errors
           path: /tmp/gradle-errors.txt
           if-no-files-found: warn
-          fi
+
+      - name: Contenu de l'APK
+        run: |
+          APK=android/app/build/outputs/apk/debug/app-debug.apk
           echo "== contenu =="
           unzip -l "$APK" | head -20
           echo "== page embarquee =="
