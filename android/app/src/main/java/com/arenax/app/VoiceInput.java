@@ -47,21 +47,30 @@ final class VoiceInput {
         }
     }
 
+    /** Remonte un résultat au WebView sans jamais laisser filer une exception. */
+    private static void safe(Callback cb, String text, String error, boolean fin) {
+        try {
+            cb.onResult(text == null ? "" : text, error == null ? "" : error, fin);
+        } catch (Exception ignored) {
+            /* Un rappel qui échoue ne doit pas tuer l'application. */
+        }
+    }
+
     void start(final Callback cb) {
         this.callback = cb;
         if (!available()) {
-            cb.onResult("", "Reconnaissance vocale indisponible sur ce téléphone. Installe « Reconnaissance vocale et synthèse » dans le Play Store.", true);
+            safe(cb, "", "Reconnaissance vocale indisponible sur ce téléphone. Installe « Reconnaissance vocale et synthèse » dans le Play Store.", true);
             return;
         }
         stop();
         try {
             recognizer = SpeechRecognizer.createSpeechRecognizer(context);
         } catch (Exception e) {
-            cb.onResult("", "Impossible de démarrer le micro : " + e.getMessage(), true);
+            safe(cb, "", "Impossible de démarrer le micro : " + e.getMessage(), true);
             return;
         }
         recognizer.setRecognitionListener(new RecognitionListener() {
-            @Override public void onReadyForSpeech(Bundle params) { cb.onResult("", "", false); }
+            @Override public void onReadyForSpeech(Bundle params) { safe(cb, "", "", false); }
             @Override public void onBeginningOfSpeech() { }
             @Override public void onRmsChanged(float rmsdB) { }
             @Override public void onBufferReceived(byte[] buffer) { }
@@ -69,18 +78,20 @@ final class VoiceInput {
 
             @Override
             public void onError(int error) {
-                cb.onResult("", errorMessage(error), true);
+                safe(cb, "", errorMessage(error), true);
             }
 
             @Override
             public void onResults(Bundle results) {
-                cb.onResult(best(results), "", true);
+                safe(cb, best(results), "", true);
             }
 
             @Override
             public void onPartialResults(Bundle partialResults) {
-                String t = best(partialResults);
-                if (!t.isEmpty()) cb.onResult(t, "", false);
+                try {
+                    String t = best(partialResults);
+                    if (t != null && !t.isEmpty()) safe(cb, t, "", false);
+                } catch (Exception ignored) { }
             }
 
             @Override public void onEvent(int eventType, Bundle params) { }
@@ -95,7 +106,7 @@ final class VoiceInput {
         try {
             recognizer.startListening(intent);
         } catch (Exception e) {
-            cb.onResult("", "Micro refusé : " + e.getMessage(), true);
+            safe(cb, "", "Micro refusé : " + e.getMessage(), true);
         }
     }
 

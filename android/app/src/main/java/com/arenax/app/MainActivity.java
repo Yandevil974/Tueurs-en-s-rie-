@@ -55,6 +55,11 @@ public class MainActivity extends Activity {
     private static final String START_URL = "https://appassets.androidplatform.net/assets/arena-x.html";
     private static final int REQ_FILE = 1001;
     private static final int REQ_MIC = 1002;
+    /* Redémarrage automatique : si deux plantages se suivent en moins de
+       trois secondes, l'application se contente de l'écran d'erreur. */
+    private static final String PREFS = "arenax-app";
+    private static final String PREF_LAST_CRASH = "lastCrash";
+    private static final long RELANCE_MIN_MS = 3000;
 
     private WebView web;
     private FrameLayout root;
@@ -154,6 +159,7 @@ public class MainActivity extends Activity {
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
+        installCrashGuard();
 
         assetLoader = new WebViewAssetLoader.Builder()
                 .addPathHandler("/assets/", new WebViewAssetLoader.AssetsPathHandler(this))
@@ -165,10 +171,14 @@ public class MainActivity extends Activity {
         root.setBackgroundColor(0xFF05060A);
         setContentView(root);
 
-        web = new WebView(this);
-        web.setBackgroundColor(0xFF05060A);
-
-        WebSettings s = web.getSettings();
+        /* Créer un WebView peut échouer sur un téléphone dont le moteur
+           d'affichage est cassé, désactivé ou en cours de mise à jour. Avant,
+           cette exception tuait l'application au démarrage. Maintenant on
+           affiche un écran qui explique quoi faire. */
+        try {
+            web = new WebView(this);
+            web.setBackgroundColor(0xFF05060A);
+            WebSettings s = web.getSettings();
         s.setJavaScriptEnabled(true);
         s.setDomStorageEnabled(true);
         s.setDatabaseEnabled(true);
@@ -281,22 +291,39 @@ public class MainActivity extends Activity {
             catch (Exception ignored) { }
         });
 
-        voiceOut = new VoiceOutput(this);
-        voiceOut.setCallback(new VoiceOutput.Callback() {
-            /* Fin de la LECTURE : nom distinct de la fin de dictée, sinon le
-               champ de saisie se retrouvait déverrouillé au mauvais moment. */
-            @Override public void onDone(String id, boolean interrupted) {
-                runJs("window.__axOnSpeechDone && window.__axOnSpeechDone(" + interrupted + ")");
+        try {
+            voiceOut = new VoiceOutput(this);
+        } catch (Exception e) {
+            Log.w(TAG, "synthese vocale indisponible", e);
+            voiceOut = null;
+        }
+        if (voiceOut != null) {
+            try {
+                voiceOut.setCallback(new VoiceOutput.Callback() {
+                    /* Fin de la LECTURE : nom distinct de la fin de dictée, sinon le
+                       champ de saisie se retrouvait déverrouillé au mauvais moment. */
+                    @Override public void onDone(String id, boolean interrupted) {
+                        runJs("window.__axOnSpeechDone && window.__axOnSpeechDone(" + interrupted + ")");
+                    }
+                    @Override public void onStart() {
+                        /* Rien à signaler : le bouton est déjà passé en « arrêter ». */
+                    }
+                });
+            } catch (Exception e) {
+                Log.w(TAG, "lecture vocale indisponible", e);
             }
-            @Override public void onStart() {
-                /* Rien à signaler : le bouton est déjà passé en « arrêter ». */
-            }
-        });
+        }
 
-        web.addJavascriptInterface(new Bridge(), "ArenaAndroid");
-        root.addView(web, new FrameLayout.LayoutParams(
-                FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT));
-        web.loadUrl(START_URL);
+            web.addJavascriptInterface(new Bridge(), "ArenaAndroid");
+            root.addView(web, new FrameLayout.LayoutParams(
+                    FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT));
+            web.loadUrl(START_URL);
+        } catch (Throwable t) {
+            /* Moteur d'affichage absent ou cassé : on explique au lieu de fermer. */
+            Log.e(TAG, "WebView inutilisable", t);
+            web = null;
+            showEngineScreen(t);
+        }
     }
 
     /** Écran de secours quand le moteur de rendu a planté : l'appli reste ouverte. */
@@ -348,7 +375,117 @@ public class MainActivity extends Activity {
                 FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT));
     }
 
+    /**
+     * Le moteur d'affichage (WebView) est absent, cassé ou en cours de mise à
+     * jour. Sans ce message, l'application se fermait sans rien expliquer.
+     */
+    private void showEngineScreen(Throwable cause) {
+        if (root == null) {
+            root = new FrameLayout(this);
+            root.setBackgroundColor(0xFF05060A);
+            setContentView(root);
+        }
+        root.removeAllViews();
+        LinearLayout box = new LinearLayout(this);
+        box.setOrientation(LinearLayout.VERTICAL);
+        box.setGravity(Gravity.CENTER);
+        box.setPadding(dp(26), dp(26), dp(26), dp(26));
+
+        TextView titre = new TextView(this);
+        titre.setText("Le moteur d'affichage d'Android ne répond pas");
+        titre.setTextColor(0xFFE8ECF5);
+        titre.setTextSize(20);
+        titre.setGravity(Gravity.CENTER);
+
+        TextView corps = new TextView(this);
+        corps.setText("ARENA//X se sert de « Android System WebView », le composant qui affiche " +
+                "les pages dans toutes les applications. Il est peut-être désactivé, ou en cours " +
+                "de mise à jour.\n\nTes clés et ton historique ne sont pas touchés.\n\n" +
+                "1. Ouvre le Play Store et mets « Android System WebView » à jour.\n" +
+                "2. Dans les réglages du téléphone, vérifie qu'il n'est pas DÉSACTIVÉ.\n" +
+                "3. Reviens ici et appuie sur Réessayer.");
+        corps.setTextColor(0xFF9AA6BD);
+        corps.setTextSize(15);
+        corps.setGravity(Gravity.CENTER);
+        corps.setPadding(0, dp(14), 0, dp(22));
+
+        Button store = new Button(this);
+        store.setText("Ouvrir le Play Store");
+        store.setOnClickListener(v -> {
+            try {
+                startActivity(new Intent(Intent.ACTION_VIEW,
+                        Uri.parse("market://details?id=com.google.android.webview")));
+            } catch (Exception e) {
+                try {
+                    startActivity(new Intent(Intent.ACTION_VIEW,
+                            Uri.parse("https://play.google.com/store/apps/details?id=com.google.android.webview")));
+                } catch (Exception ignored) { }
+            }
+        });
+
+        Button reglages = new Button(this);
+        reglages.setText("Voir WebView dans les réglages");
+        reglages.setOnClickListener(v -> {
+            try {
+                startActivity(new Intent(android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                        Uri.parse("package:com.google.android.webview")));
+            } catch (Exception e) {
+                try { startActivity(new Intent(android.provider.Settings.ACTION_SETTINGS)); }
+                catch (Exception ignored) { }
+            }
+        });
+
+        Button reessayer = new Button(this);
+        reessayer.setText("Réessayer");
+        reessayer.setOnClickListener(v -> recreate());
+
+        box.addView(titre);
+        box.addView(corps);
+        box.addView(reessayer);
+        box.addView(store);
+        box.addView(reglages);
+        root.addView(box, new FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT));
+    }
+
     private int dp(int v) { return Math.round(v * getResources().getDisplayMetrics().density); }
+
+    /**
+     * Filet de sécurité : sans lui, la moindre exception Java non prévue tue le
+     * processus et Android affiche « l'application s'est fermée car elle comporte
+     * un bug ». Ici, on note la cause dans un fichier, puis on relance l'écran
+     * (une seule fois : si ça se reproduit tout de suite, on s'arrête).
+     */
+    private void installCrashGuard() {
+        final Thread.UncaughtExceptionHandler precedent = Thread.getDefaultUncaughtExceptionHandler();
+        Thread.setDefaultUncaughtExceptionHandler((thread, error) -> {
+            String trace = Log.getStackTraceString(error);
+            try {
+                File f = new File(getFilesDir(), "derniere-erreur.txt");
+                try (FileOutputStream out = new FileOutputStream(f)) {
+                    out.write((error.getClass().getName() + "\n" + trace).getBytes(StandardCharsets.UTF_8));
+                }
+            } catch (Exception ignored) { }
+            Log.e(TAG, "erreur non rattrapée", error);
+
+            long now = System.currentTimeMillis();
+            long last = getSharedPreferences(PREFS, MODE_PRIVATE).getLong(PREF_LAST_CRASH, 0L);
+            getSharedPreferences(PREFS, MODE_PRIVATE).edit().putLong(PREF_LAST_CRASH, now).apply();
+
+            if (now - last > RELANCE_MIN_MS) {
+                try {
+                    /* L'écran se réouvre : clés et historique sont intacts. */
+                    Intent again = new Intent(this, MainActivity.class);
+                    again.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TOP);
+                    startActivity(again);
+                    android.os.Process.killProcess(android.os.Process.myPid());
+                    return;
+                } catch (Exception ignored) { }
+            }
+            if (precedent != null) precedent.uncaughtException(thread, error);
+            else android.os.Process.killProcess(android.os.Process.myPid());
+        });
+    }
 
     @Override
     public void onRequestPermissionsResult(int requestCode, String[] permissions, int[] grantResults) {
@@ -381,10 +518,12 @@ public class MainActivity extends Activity {
 
     @Override
     public void onBackPressed() {
-        if (web != null && web.canGoBack()) {
-            web.goBack();
-            return;
-        }
+        try {
+            if (web != null && web.canGoBack()) {
+                web.goBack();
+                return;
+            }
+        } catch (Exception ignored) { }
         super.onBackPressed();
     }
 
@@ -397,14 +536,14 @@ public class MainActivity extends Activity {
 
     @Override
     protected void onPause() {
-        if (web != null) web.onPause();
+        try { if (web != null) web.onPause(); } catch (Exception ignored) { }
         super.onPause();
     }
 
     @Override
     protected void onResume() {
         super.onResume();
-        if (web != null) web.onResume();
+        try { if (web != null) web.onResume(); } catch (Exception ignored) { }
     }
 
     @Override

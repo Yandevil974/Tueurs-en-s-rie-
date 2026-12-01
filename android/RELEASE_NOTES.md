@@ -1,4 +1,4 @@
-## ARENA//X pour Android — version 1.6
+## ARENA//X pour Android — version 1.7
 
 APK autonome : l'interface complète est embarquée dans l'application, aucun serveur, aucun compte à créer pour l'ouvrir.
 
@@ -13,6 +13,20 @@ accepte la mise à jour, et tes clés, ton historique et tes réglages sont cons
 Désinstaller efface TOUT le dossier de l'application et il n'y a aucune récupération
 possible. Le message « désinstalle d'abord » des versions 1.2 et 1.3 était **faux** :
 la signature est stable depuis la 1.1, la mise à jour passe toute seule.
+
+**Nouveautés de la 1.7 — l'application ne se ferme plus au démarrage**
+- **Cause** : sur un téléphone où le composant « Android System WebView » est
+  cassé, désactivé ou en cours de mise à jour, l'application se fermait
+  immédiatement avec le message « elle comporte un bug ». Elle affiche
+  maintenant un écran clair : *Le moteur d'affichage d'Android ne répond pas*,
+  avec **Réessayer**, **Ouvrir le Play Store** et **Voir WebView dans les réglages**.
+- **Filet général** : toute erreur Java inattendue est désormais écrite dans un
+  fichier (`derniere-erreur.txt`) et l'écran se réouvre une fois, au lieu de
+  fermer l'application.
+- **Voix blindée** : un échec du micro ou de la synthèse vocale ne peut plus
+  faire tomber l'application.
+- La correction de la 1.6 (blocage de 10 secondes puis fermeture pendant une
+  réponse) reste incluse.
 
 **Nouveautés de la 1.6 — correction du blocage**
 - **L'application ne se bloque plus et ne se ferme plus.** La cause est trouvée :
