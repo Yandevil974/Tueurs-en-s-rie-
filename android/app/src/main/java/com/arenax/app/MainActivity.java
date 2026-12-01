@@ -609,18 +609,57 @@ public class MainActivity extends Activity {
         voileEtat.setGravity(Gravity.CENTER);
         voileEtat.setPadding(0, dp(14), 0, 0);
 
+        /* Diagnostic toujours visible, même si rien d'autre ne s'affiche. */
+        TextView diag = new TextView(this);
+        diag.setText(diagnosticTexte());
+        diag.setTextColor(0xFF6B7488);
+        diag.setTextSize(11);
+        diag.setGravity(Gravity.CENTER);
+        diag.setPadding(0, dp(10), 0, 0);
+        diag.setTextIsSelectable(true);
+
         voileDetail = new TextView(this);
         voileDetail.setTextColor(0xFF6B7488);
         voileDetail.setTextSize(11);
         voileDetail.setGravity(Gravity.CENTER);
         voileDetail.setPadding(0, dp(10), 0, 0);
         voileDetail.setVisibility(View.GONE);
+        voileDetail.setTextIsSelectable(true);   /* on peut copier l'erreur */
 
         voile.addView(logo);
         voile.addView(voileEtat);
+        voile.addView(diag);
         voile.addView(voileDetail);
         root.addView(voile, new FrameLayout.LayoutParams(
                 FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT));
+    }
+
+    /**
+     * Petit rapport lisible sur l'état du moteur d'affichage. Affiché dès le
+     * démarrage : si l'application ne va pas plus loin, l'utilisateur voit
+     * au moins la version de WebView et du paquet, et peut les montrer.
+     */
+    private String diagnosticTexte() {
+        StringBuilder b = new StringBuilder();
+        try {
+            b.append("WebView : ");
+            android.content.pm.PackageInfo wv = android.webkit.WebView.getCurrentWebViewPackage();
+            b.append(wv == null ? "aucun moteur installé" :
+                    String.valueOf(wv.packageName) + " " + String.valueOf(wv.versionName));
+        } catch (Throwable t) {
+            b.append("inconnu (" + t.getClass().getSimpleName() + ")");
+        }
+        try {
+            android.content.pm.PackageInfo moi = getPackageManager().getPackageInfo(getPackageName(), 0);
+            b.append("\nVersion : ").append(moi.versionName)
+             .append(" (").append(moi.versionCode).append(")");
+        } catch (Throwable ignored) { }
+        try {
+            b.append("\nAndroid : ").append(android.os.Build.VERSION.RELEASE)
+             .append(" · ").append(android.os.Build.MANUFACTURER)
+             .append(" ").append(android.os.Build.MODEL);
+        } catch (Throwable ignored) { }
+        return b.toString();
     }
 
     /** Écrit un état (et un détail lisible) sur le voile natif. */
@@ -673,14 +712,16 @@ public class MainActivity extends Activity {
 
         TextView corps = new TextView(this);
         corps.setText("Tes clés et ton historique ne sont pas effacés.\n\n" +
-                "Cause probable : « Android System WebView » est cassé, désactivé ou en cours " +
-                "de mise à jour. Mets-le à jour dans le Play Store, puis appuie sur Réessayer.\n\n" +
+                diagnosticTexte() + "\n\n" +
+                "Si le moteur web est absent ou cassé, mets « Android System WebView » à jour " +
+                "dans le Play Store, puis appuie sur Réessayer.\n\n" +
                 (cause == null ? "" : "Détail : " + String.valueOf(cause.getMessage()).substring(0,
                         Math.min(160, String.valueOf(cause.getMessage()).length()))));
         corps.setTextColor(0xFF9AA6BD);
         corps.setTextSize(14);
         corps.setGravity(Gravity.CENTER);
         corps.setPadding(0, dp(14), 0, dp(22));
+        corps.setTextIsSelectable(true);
 
         Button reessayer = new Button(this);
         reessayer.setText("Réessayer");
