@@ -1,4 +1,4 @@
-## ARENA//X pour Android — version 1.7
+## ARENA//X pour Android — version 1.8
 
 APK autonome : l'interface complète est embarquée dans l'application, aucun serveur, aucun compte à créer pour l'ouvrir.
 
@@ -13,6 +13,20 @@ accepte la mise à jour, et tes clés, ton historique et tes réglages sont cons
 Désinstaller efface TOUT le dossier de l'application et il n'y a aucune récupération
 possible. Le message « désinstalle d'abord » des versions 1.2 et 1.3 était **faux** :
 la signature est stable depuis la 1.1, la mise à jour passe toute seule.
+
+**Nouveautés de la 1.8 — l'application s'ouvre toujours**
+
+Si la page principale n'arrive pas à démarrer, l'application affiche maintenant
+un **écran de secours** au lieu de rester noire ou de se fermer :
+
+- *« L'écran principal n'a pas démarré »*, avec trois boutons :
+  **Réessayer**, **Mettre WebView à jour**, **Réinitialiser la page**.
+- Tes clés et ton historique ne sont **jamais** effacés par ces boutons.
+- Si même la page principale échoue dans son script, elle affiche son propre
+  message avec un bouton **Réessayer** (plus jamais d'écran noir).
+- Une seule page reste en mémoire à la fois : avant, l'écran de secours
+  s'ajoutait par-dessus l'ancienne page sans la détruire, ce qui fatiguait
+  la mémoire du téléphone.
 
 **Nouveautés de la 1.7 — l'application ne se ferme plus au démarrage**
 - **Cause** : sur un téléphone où le composant « Android System WebView » est

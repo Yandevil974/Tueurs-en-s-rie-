@@ -53,6 +53,7 @@ public class MainActivity extends Activity {
 
     private static final String TAG = "ARENA-X";
     private static final String START_URL = "https://appassets.androidplatform.net/assets/arena-x.html";
+    private static final String BOOT_URL = "https://appassets.androidplatform.net/assets/boot.html";
     private static final int REQ_FILE = 1001;
     private static final int REQ_MIC = 1002;
     /* Redémarrage automatique : si deux plantages se suivent en moins de
@@ -77,6 +78,77 @@ public class MainActivity extends Activity {
             if (w == null) return;
             try { w.evaluateJavascript(code, null); } catch (Exception ignored) { }
         });
+    }
+
+    /** Détruit la page courante, sans jamais faire tomber l'application. */
+    private void dropWeb() {
+        final WebView w = web;
+        web = null;
+        if (w == null) return;
+        try { root.removeView(w); } catch (Exception ignored) { }
+        try { w.stopLoading(); } catch (Exception ignored) { }
+        try { w.setWebChromeClient(null); } catch (Exception ignored) { }
+        try { w.destroy(); } catch (Exception ignored) { }
+    }
+
+    /** Charge la page de secours : elle n'utilise aucun script de l'appli. */
+    private void loadBootPage(final String raison) {
+        runOnUiThread(() -> {
+            try {
+                dropWeb();
+                final WebView w = new WebView(MainActivity.this);
+                w.setBackgroundColor(0xFF05060A);
+                w.getSettings().setJavaScriptEnabled(true);
+                w.setWebViewClient(new WebViewClient() {
+                    @Override
+                    public boolean shouldOverrideUrlLoading(WebView view, WebResourceRequest request) {
+                        Uri uri = request.getUrl();
+                        if (uri != null && "appassets.androidplatform.net".equals(uri.getHost())) return false;
+                        try { startActivity(new Intent(Intent.ACTION_VIEW, uri)); } catch (Exception ignored) { }
+                        return true;
+                    }
+                    @Override
+                    public boolean onRenderProcessGone(WebView view, android.webkit.RenderProcessGoneDetail detail) {
+                        /* Même l'écran de secours a cédé : on le dit, sans mourir. */
+                        try { root.removeAllViews(); } catch (Exception ignored) { }
+                        return true;
+                    }
+                });
+                w.addJavascriptInterface(new BootBridge(), "ArenaAndroid");
+                root.removeAllViews();
+                root.addView(w, new FrameLayout.LayoutParams(
+                        FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT));
+                web = w;
+                w.loadUrl(BOOT_URL + (raison == null || raison.isEmpty() ? "" :
+                        "?r=" + Uri.encode(raison.length() > 160 ? raison.substring(0, 160) : raison)));
+            } catch (Throwable t) {
+                Log.e(TAG, "page de secours impossible", t);
+                showEngineScreen(t);
+            }
+        });
+    }
+
+    /** Pont minimal de la page de secours : un seul geste utile. */
+    public class BootBridge {
+        @JavascriptInterface
+        public String platform() { return "android"; }
+
+        /** Recharge la page principale sans toucher au stockage. */
+        @JavascriptInterface
+        public void bootFix() {
+            runOnUiThread(MainActivity.this::reloadMain);
+        }
+    }
+
+    /** Recharge la page principale par-dessus : clés et historique conservés. */
+    private void reloadMain() {
+        try {
+            dropWeb();
+            startMain();
+        } catch (Throwable t) {
+            Log.e(TAG, "rechargement impossible", t);
+            loadBootPage(String.valueOf(t));
+        }
     }
 
     /** Échappe une chaîne pour la passer à evaluateJavascript. */
@@ -160,7 +232,19 @@ public class MainActivity extends Activity {
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
         installCrashGuard();
+        /* Un plantage pendant le démarrage ne doit JAMAIS fermer l'application :
+           on affiche l'écran de secours, qui reste utilisable. */
+        try {
+            prepare();
+            startMain();
+        } catch (Throwable t) {
+            Log.e(TAG, "demarrage impossible", t);
+            loadBootPage(String.valueOf(t));
+        }
+    }
 
+    /** Partie commune : racine d'affichage, chargeur d'assets, partage. */
+    private void prepare() {
         assetLoader = new WebViewAssetLoader.Builder()
                 .addPathHandler("/assets/", new WebViewAssetLoader.AssetsPathHandler(this))
                 .build();
@@ -170,7 +254,10 @@ public class MainActivity extends Activity {
         root = new FrameLayout(this);
         root.setBackgroundColor(0xFF05060A);
         setContentView(root);
+    }
 
+    /** Construit et affiche la page principale. Réutilisable après un incident. */
+    private void startMain() {
         /* Créer un WebView peut échouer sur un téléphone dont le moteur
            d'affichage est cassé, désactivé ou en cours de mise à jour. Avant,
            cette exception tuait l'application au démarrage. Maintenant on
@@ -291,11 +378,13 @@ public class MainActivity extends Activity {
             catch (Exception ignored) { }
         });
 
-        try {
-            voiceOut = new VoiceOutput(this);
-        } catch (Exception e) {
-            Log.w(TAG, "synthese vocale indisponible", e);
-            voiceOut = null;
+        if (voiceOut == null) {
+            try {
+                voiceOut = new VoiceOutput(this);
+            } catch (Exception e) {
+                Log.w(TAG, "synthese vocale indisponible", e);
+                voiceOut = null;
+            }
         }
         if (voiceOut != null) {
             try {
@@ -315,6 +404,7 @@ public class MainActivity extends Activity {
         }
 
             web.addJavascriptInterface(new Bridge(), "ArenaAndroid");
+            root.removeAllViews();
             root.addView(web, new FrameLayout.LayoutParams(
                     FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT));
             web.loadUrl(START_URL);

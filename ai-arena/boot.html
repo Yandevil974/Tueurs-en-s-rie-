@@ -1,0 +1,87 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>ARENA//X — démarrage</title>
+<style>
+  :root { color-scheme: dark; }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; min-height: 100vh; display: flex; align-items: center; justify-content: center;
+    background: #05060A; color: #E8ECF5;
+    font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+    padding: 24px; text-align: center;
+  }
+  .box { max-width: 460px; width: 100%; }
+  .logo { font-weight: 800; letter-spacing: .5px; font-size: 20px; margin-bottom: 28px; }
+  .spin {
+    width: 34px; height: 34px; margin: 0 auto 22px; border-radius: 50%;
+    border: 3px solid rgba(110,242,200,.22); border-top-color: #6EF2C8;
+    animation: tour 0.9s linear infinite;
+  }
+  @keyframes tour { to { transform: rotate(360deg); } }
+  h1 { font-size: 17px; font-weight: 600; margin: 0 0 10px; }
+  p { font-size: 14px; line-height: 1.6; color: #9AA6BD; margin: 0 0 22px; }
+  button {
+    display: block; width: 100%; padding: 14px 16px; margin: 0 0 10px;
+    border-radius: 12px; border: 1px solid rgba(110,242,200,.35);
+    background: rgba(110,242,200,.10); color: #6EF2C8;
+    font-size: 15px; font-weight: 600; font-family: inherit;
+  }
+  button.ghost { border-color: rgba(255,255,255,.14); background: transparent; color: #9AA6BD; font-weight: 500; }
+  .details { margin-top: 18px; font-size: 12px; color: #6B7488; word-break: break-word; }
+  .hide { display: none !important; }
+</style>
+</head>
+<body>
+  <div class="box" data-start>
+    <div class="logo">ARENA//X</div>
+    <div class="spin" id="spin"></div>
+    <h1 id="titre">L'écran principal n'a pas démarré</h1>
+    <p id="corps">
+      L'application est bien installée, mais la page n'a pas pu se charger.
+      Tes clés et ton historique sont intacts.
+    </p>
+    <button type="button" data-act="retry">Réessayer</button>
+    <button type="button" class="ghost" data-act="store">Mettre WebView à jour</button>
+    <button type="button" class="ghost" data-act="clear">Réinitialiser la page (sans effacer l'historique)</button>
+    <div class="details" id="details"></div>
+  </div>
+<script>
+  /* Tout est protégé : ce fichier doit fonctionner même si le reste est cassé. */
+  (function () {
+    var params = new URLSearchParams(location.search);
+    var raison = params.get("r") || "";
+    var details = document.getElementById("details");
+    var spin = document.getElementById("spin");
+    if (raison) {
+      if (spin) spin.className = "hide";
+      if (details) details.textContent = "Détail technique : " + raison.slice(0, 200);
+    }
+    function go(act) {
+      try {
+        if (act === "retry") {
+          location.href = "arena-x.html?boot=1";
+          return;
+        }
+        if (act === "store") {
+          var url = "market://details?id=com.google.android.webview";
+          location.href = url;
+          return;
+        }
+        if (act === "clear" && window.ArenaAndroid && window.ArenaAndroid.bootFix) {
+          window.ArenaAndroid.bootFix();
+          return;
+        }
+      } catch (e) { /* on ne bloque jamais */ }
+    }
+    document.addEventListener("click", function (ev) {
+      var b = ev.target.closest("[data-act]");
+      if (b) go(b.getAttribute("data-act"));
+    }, true);
+    /* Si la page principale a bien démarré, elle nous remplace toute seule. */
+  })();
+</script>
+</body>
+</html>

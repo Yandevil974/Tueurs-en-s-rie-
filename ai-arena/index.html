@@ -8047,8 +8047,31 @@ body.drawer-open { overflow: hidden; }
     }, 60000);
   }
 
-  if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", init);
-  else init();
+  /* Filet de démarrage : si `init` échoue avant d'avoir affiché l'interface,
+     l'écran restait noir. On affiche un message utile et un bouton. */
+  function initGuarded() {
+    try {
+      init();
+      window.__axReady = true;
+    } catch (e) {
+      try {
+        document.body.innerHTML = '<div style="padding:28px;font-family:system-ui,sans-serif;' +
+          'background:#05060A;color:#E8ECF5;min-height:100vh;box-sizing:border-box">' +
+          '<div style="font-weight:800;font-size:20px;margin-bottom:24px">ARENA//X</div>' +
+          '<h1 style="font-size:17px;margin:0 0 10px">L\'écran n\'a pas pu démarrer</h1>' +
+          '<p style="color:#9AA6BD;font-size:14px;line-height:1.6">Tes clés et ton historique sont ' +
+          'intacts. Appuie sur Réessayer. Si cela recommence, mets « Android System WebView » à jour ' +
+          'dans le Play Store.</p>' +
+          '<p style="color:#6B7488;font-size:12px;word-break:break-word">Détail : ' +
+          String(e && e.message || e).replace(/[<>&]/g, "") .slice(0, 180) + '</p>' +
+          '<button onclick="location.reload()" style="width:100%;margin-top:18px;padding:14px;' +
+          'border-radius:12px;border:1px solid rgba(110,242,200,.35);background:rgba(110,242,200,.1);' +
+          'color:#6EF2C8;font-size:15px;font-weight:600">Réessayer</button></div>';
+      } catch (err) { /* écran de secours natif dans l'application Android */ }
+    }
+  }
+  if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", initGuarded);
+  else initGuarded();
   /* Point d'entrée de test (console du navigateur, vérifications automatiques).
      Ne change rien au fonctionnement : ces fonctions existent déjà. */
   window.__ax = {
