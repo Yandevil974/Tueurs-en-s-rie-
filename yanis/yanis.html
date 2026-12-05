@@ -1,0 +1,1554 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,maximum-scale=1,user-scalable=no">
+<meta name="theme-color" content="#03060d">
+<title>YANIS</title>
+<style>
+:root{
+  --st:#38bdf8;
+  --st2:#7dd3fc;
+  --fond:#03060d;
+  --verre:rgba(9,20,36,.62);
+  --bord:rgba(56,189,248,.28);
+  --txt:#e8f4ff;
+  --txt2:#8fb3cc;
+  --radius:16px;
+}
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+html,body{height:100%;margin:0;overflow:hidden;background:var(--fond);color:var(--txt);
+  font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,system-ui,sans-serif;
+  overscroll-behavior:none;user-select:none}
+
+/* ---------- fond ---------- */
+#ciel{position:fixed;inset:0;width:100%;height:100%;display:block;z-index:0}
+#voile{position:fixed;inset:0;z-index:1;pointer-events:none;
+  background:
+    radial-gradient(120% 70% at 50% 108%, color-mix(in srgb,var(--st) 22%,transparent) 0%, transparent 62%),
+    radial-gradient(80% 50% at 50% -10%, rgba(30,64,175,.28) 0%, transparent 70%);
+  transition:background .8s ease}
+
+/* ---------- barre haute ---------- */
+#barre{position:fixed;top:0;left:0;right:0;z-index:40;height:calc(52px + env(safe-area-inset-top));
+  padding:env(safe-area-inset-top) 14px 0;display:flex;align-items:center;gap:10px;
+  background:linear-gradient(180deg,rgba(3,6,13,.9) 0%,rgba(3,6,13,0) 100%)}
+.marque{flex:1;display:flex;align-items:center;gap:9px;font-weight:700;letter-spacing:.28em;
+  font-size:13px;color:var(--txt)}
+.pt{width:7px;height:7px;border-radius:50%;background:var(--st);
+  box-shadow:0 0 12px var(--st),0 0 26px var(--st);transition:.4s;animation:vif 2.4s ease-in-out infinite}
+@keyframes vif{50%{opacity:.35;transform:scale(.8)}}
+#etatLabel{font-size:10.5px;letter-spacing:.2em;color:var(--st);font-weight:700;
+  padding:5px 11px;border:1px solid color-mix(in srgb,var(--st) 40%,transparent);
+  border-radius:99px;background:color-mix(in srgb,var(--st) 9%,transparent);transition:.45s}
+#barre button{width:36px;height:36px;border-radius:11px;border:1px solid rgba(120,170,210,.22);
+  background:rgba(255,255,255,.04);color:var(--txt);font-size:16px;display:grid;place-items:center}
+#barre button:active{background:rgba(255,255,255,.12)}
+
+/* ---------- scene + reacteur ---------- */
+#scene{position:fixed;inset:0;z-index:2;display:grid;place-items:center;pointer-events:none}
+#reacteur{width:min(74vw,300px);height:min(74vw,300px);transition:transform .7s cubic-bezier(.22,1,.36,1),opacity .7s}
+#scene.compact #reacteur{transform:scale(.34) translateY(-22vh);opacity:.9}
+
+/* ---------- parole ---------- */
+#parole{position:fixed;left:0;right:0;bottom:calc(96px + env(safe-area-inset-bottom));z-index:30;
+  padding:0 22px;max-width:680px;margin:0 auto;text-align:center;
+  font-size:15.5px;line-height:1.5;color:var(--txt);text-shadow:0 2px 18px #000,0 0 30px rgba(0,0,0,.9);
+  transition:opacity .4s;pointer-events:none}
+#parole.vide{opacity:0}
+#parole b{color:var(--st2)}
+
+/* ---------- dock ---------- */
+#dock{position:fixed;left:0;right:0;bottom:0;z-index:45;padding:0 14px calc(14px + env(safe-area-inset-bottom));
+  display:flex;gap:9px;align-items:center;max-width:760px;margin:0 auto}
+#formTexte{flex:1;display:flex;gap:7px;align-items:center;background:var(--verre);
+  border:1px solid var(--bord);border-radius:99px;padding:5px 5px 5px 16px;backdrop-filter:blur(18px)}
+#champ{flex:1;min-width:0;background:none;border:0;outline:none;color:var(--txt);font-size:15px;
+  padding:9px 0;user-select:text}
+#champ::placeholder{color:var(--txt2)}
+#btnEnvoyer{width:38px;height:38px;border-radius:50%;border:0;background:var(--st);color:#031018;
+  font-size:17px;font-weight:800;display:grid;place-items:center;flex:none;transition:.2s}
+#btnEnvoyer:active{transform:scale(.9)}
+#btnMicro{width:52px;height:52px;border-radius:50%;flex:none;border:1px solid var(--bord);
+  background:radial-gradient(circle at 50% 35%,color-mix(in srgb,var(--st) 30%,transparent),rgba(8,18,32,.9));
+  color:var(--st);display:grid;place-items:center;backdrop-filter:blur(18px);
+  box-shadow:0 0 22px color-mix(in srgb,var(--st) 30%,transparent);transition:.25s}
+#btnMicro svg{width:23px;height:23px;fill:currentColor}
+#btnMicro.actif{background:var(--st);color:#031018;transform:scale(1.08)}
+
+/* ---------- fenetres ---------- */
+#fenetres{position:fixed;inset:0;z-index:20;pointer-events:none}
+.fen{position:absolute;pointer-events:auto;display:flex;flex-direction:column;
+  background:var(--verre);border:1px solid var(--bord);border-radius:var(--radius);
+  backdrop-filter:blur(22px) saturate(1.25);overflow:hidden;
+  box-shadow:0 20px 60px rgba(0,0,0,.6),0 0 0 1px rgba(255,255,255,.04) inset,
+    0 0 40px color-mix(in srgb,var(--st) 12%,transparent);
+  animation:appar .42s cubic-bezier(.22,1,.36,1)}
+@keyframes appar{from{opacity:0;transform:translateY(18px) scale(.97)}}
+.fen-t{height:42px;flex:none;display:flex;align-items:center;gap:8px;padding:0 6px 0 14px;
+  border-bottom:1px solid rgba(120,170,210,.14);cursor:grab;touch-action:none;
+  background:linear-gradient(90deg,color-mix(in srgb,var(--st) 10%,transparent),transparent)}
+.fen-t:active{cursor:grabbing}
+.fen-titre{flex:1;font-size:12.5px;font-weight:650;letter-spacing:.06em;text-transform:uppercase;
+  color:var(--st2);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.fen-b{display:flex;gap:2px}
+.fen-b button{width:30px;height:30px;border:0;background:none;color:var(--txt2);font-size:15px;
+  border-radius:8px;display:grid;place-items:center}
+.fen-b button:active{background:rgba(255,255,255,.1);color:#fff}
+.fen-c{flex:1;overflow:auto;padding:12px 14px 16px;font-size:14px;line-height:1.5;
+  user-select:text;-webkit-overflow-scrolling:touch}
+.fen.reduit .fen-c{display:none}
+.fen-r{position:absolute;right:0;bottom:0;width:26px;height:26px;cursor:nwse-resize;touch-action:none;
+  background:linear-gradient(135deg,transparent 50%,color-mix(in srgb,var(--st) 45%,transparent) 50%);
+  border-bottom-right-radius:var(--radius);opacity:.75}
+
+/* contenu des fenetres */
+table.grille{width:100%;border-collapse:collapse;font-size:13px}
+table.grille th{text-align:left;font-weight:700;color:var(--st2);font-size:11px;letter-spacing:.08em;
+  text-transform:uppercase;padding:6px 8px;border-bottom:1px solid rgba(120,170,210,.22);white-space:nowrap}
+table.grille td{padding:7px 8px;border-bottom:1px solid rgba(120,170,210,.09);vertical-align:top}
+table.grille td[contenteditable]{outline:none;border-radius:6px}
+table.grille td[contenteditable]:focus{background:color-mix(in srgb,var(--st) 18%,transparent);
+  box-shadow:0 0 0 1px var(--st)}
+table.grille tr:last-child td{border-bottom:0}
+ul.liste{list-style:none;margin:0;padding:0}
+ul.liste li{display:flex;align-items:flex-start;gap:10px;padding:8px 2px;
+  border-bottom:1px solid rgba(120,170,210,.09)}
+ul.liste li:last-child{border-bottom:0}
+ul.liste .coche{width:20px;height:20px;flex:none;border-radius:6px;border:1.5px solid var(--st);
+  display:grid;place-items:center;font-size:12px;color:var(--st);margin-top:1px}
+ul.liste li.fait .coche{background:var(--st);color:#031018}
+ul.liste li.fait .txt{opacity:.5;text-decoration:line-through}
+ul.liste .txt{flex:1;outline:none;user-select:text;min-width:0}
+.doc p{margin:0 0 11px}
+.doc h3{margin:0 0 10px;font-size:15px;color:var(--st2)}
+.kb{display:flex;gap:10px;overflow-x:auto;padding-bottom:6px;-webkit-overflow-scrolling:touch}
+.kb .col{min-width:150px;flex:1}
+.kb .col h4{margin:0 0 8px;font-size:11px;letter-spacing:.1em;text-transform:uppercase;color:var(--st2)}
+.kb .carte{background:rgba(255,255,255,.05);border:1px solid rgba(120,170,210,.16);
+  border-radius:9px;padding:9px 10px;margin-bottom:7px;font-size:13px}
+.gr{display:flex;flex-direction:column;gap:9px}
+.gr .ligne{display:flex;align-items:center;gap:9px;font-size:12.5px}
+.gr .nom{width:96px;flex:none;color:var(--txt2);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.gr .barre{flex:1;height:9px;border-radius:99px;background:rgba(255,255,255,.07);overflow:hidden}
+.gr .barre i{display:block;height:100%;border-radius:99px;
+  background:linear-gradient(90deg,var(--st),var(--st2));box-shadow:0 0 12px var(--st)}
+.gr .val{width:44px;text-align:right;color:var(--st2);font-variant-numeric:tabular-nums}
+.pied-fen{margin-top:12px;display:flex;gap:8px;flex-wrap:wrap}
+.pied-fen button{font-size:11.5px;padding:6px 11px;border-radius:8px;
+  border:1px solid rgba(120,170,210,.24);background:rgba(255,255,255,.05);color:var(--txt2)}
+.pied-fen button:active{background:rgba(255,255,255,.14);color:#fff}
+
+/* ---------- tiroir reglages ---------- */
+#tiroir{position:fixed;inset:0;z-index:60;display:grid;place-items:end center;
+  background:rgba(0,0,0,.62);backdrop-filter:blur(6px);padding:0}
+#tiroir[hidden]{display:none}
+.panneau{width:100%;max-width:560px;background:#07101d;border:1px solid var(--bord);
+  border-radius:22px 22px 0 0;padding:20px 20px calc(24px + env(safe-area-inset-bottom));
+  max-height:92vh;overflow:auto;animation:monte .32s cubic-bezier(.22,1,.36,1)}
+@keyframes monte{from{transform:translateY(100%)}}
+.panneau h2{margin:0 0 4px;font-size:17px;letter-spacing:.04em}
+.panneau .sous{margin:0 0 18px;font-size:12.5px;color:var(--txt2);line-height:1.5}
+.champ-r{margin-bottom:14px}
+.champ-r label{display:block;font-size:11px;letter-spacing:.1em;text-transform:uppercase;
+  color:var(--txt2);margin-bottom:6px}
+.champ-r input,.champ-r select{width:100%;background:rgba(255,255,255,.05);
+  border:1px solid rgba(120,170,210,.24);border-radius:11px;padding:11px 13px;color:var(--txt);
+  font-size:14px;outline:none;font-family:inherit}
+.champ-r input:focus,.champ-r select:focus{border-color:var(--st)}
+.champ-r select option{background:#07101d}
+.actions{display:flex;gap:9px;margin-top:18px;flex-wrap:wrap}
+.actions button{flex:1;min-width:120px;padding:12px;border-radius:11px;font-size:13.5px;font-weight:650;
+  border:1px solid var(--bord);background:rgba(255,255,255,.05);color:var(--txt);font-family:inherit}
+.actions button.prim{background:var(--st);color:#031018;border-color:var(--st)}
+.actions button:active{transform:scale(.97)}
+.note{font-size:12px;line-height:1.55;color:var(--txt2);margin-top:14px;
+  padding:12px;border-radius:11px;background:rgba(255,255,255,.035);
+  border:1px solid rgba(120,170,210,.16)}
+.note b{color:var(--txt)}
+#retour{font-size:12.5px;margin-top:10px;min-height:17px;color:var(--st2)}
+
+/* ---------- divers ---------- */
+#barre-outils{position:fixed;right:12px;bottom:calc(96px + env(safe-area-inset-bottom));z-index:35;
+  display:flex;flex-direction:column;gap:8px}
+#barre-outils button{width:40px;height:40px;border-radius:12px;border:1px solid var(--bord);
+  background:var(--verre);color:var(--st2);backdrop-filter:blur(14px);font-size:15px;
+  display:grid;place-items:center}
+#barre-outils button:active{background:color-mix(in srgb,var(--st) 25%,transparent)}
+#barre-outils[hidden]{display:none}
+#toast{position:fixed;left:50%;top:calc(64px + env(safe-area-inset-top));transform:translate(-50%,-16px);
+  z-index:70;background:rgba(8,18,32,.96);border:1px solid var(--bord);color:var(--txt);
+  padding:10px 18px;border-radius:99px;font-size:13px;opacity:0;transition:.32s;pointer-events:none;
+  max-width:88vw;text-align:center}
+#toast.on{opacity:1;transform:translate(-50%,0)}
+@media(max-width:400px){
+  #parole{font-size:14.5px;padding:0 16px}
+  .fen-c{padding:10px 11px 14px}
+}
+@media(min-width:700px) and (min-height:700px){
+  #scene.compact #reacteur{transform:scale(.42) translateY(-24vh)}
+}
+</style>
+</head>
+<body>
+
+<canvas id="ciel"></canvas>
+<div id="voile"></div>
+
+<header id="barre">
+  <div class="marque"><span class="pt"></span>YANIS</div>
+  <div id="etatLabel">VEILLE</div>
+  <button id="btnCles" aria-label="Réglages">&#9881;</button>
+</header>
+
+<main id="scene"><canvas id="reacteur"></canvas></main>
+
+<div id="fenetres"></div>
+
+<div id="barre-outils" hidden>
+  <button id="btnMosaique" title="Organiser les fenêtres">&#9707;</button>
+  <button id="btnFermerTout" title="Fermer les fenêtres">&#10005;</button>
+</div>
+
+<div id="parole" class="vide"></div>
+
+<footer id="dock">
+  <button id="btnMicro" aria-label="Parler">
+    <svg viewBox="0 0 24 24"><path d="M12 14a3 3 0 0 0 3-3V5a3 3 0 0 0-6 0v6a3 3 0 0 0 3 3zm5-3a5 5 0 0 1-10 0H5a7 7 0 0 0 6 6.92V21h2v-3.08A7 7 0 0 0 19 11h-2z"/></svg>
+  </button>
+  <form id="formTexte" autocomplete="off">
+    <input id="champ" placeholder="Parle à YANIS…" enterkeyhint="send">
+    <button type="submit" id="btnEnvoyer" aria-label="Envoyer">&#8593;</button>
+  </form>
+</footer>
+
+<div id="toast"></div>
+
+<div id="tiroir" hidden>
+  <div class="panneau" role="dialog" aria-modal="true">
+    <h2>Réglages</h2>
+    <p class="sous">Une clé gratuite suffit. Groq est le plus rapide et ne coûte rien pour cet usage.</p>
+
+    <div class="champ-r">
+      <label for="selFournisseur">Fournisseur</label>
+      <select id="selFournisseur">
+        <option value="groq">Groq — gratuit</option>
+        <option value="openrouter">OpenRouter — modèles :free</option>
+      </select>
+    </div>
+
+    <div class="champ-r">
+      <label for="inCle">Clé API</label>
+      <input id="inCle" type="password" placeholder="gsk_… ou sk-or-v1-…" autocapitalize="off" autocorrect="off" spellcheck="false">
+    </div>
+
+    <div class="champ-r">
+      <label for="inModele">Modèle</label>
+      <input id="inModele" type="text" autocapitalize="off" autocorrect="off" spellcheck="false">
+    </div>
+
+    <div class="actions">
+      <button id="btnTester">Tester</button>
+      <button id="btnSauver" class="prim">Enregistrer</button>
+    </div>
+    <div id="retour"></div>
+
+    <div class="note">
+      <b>Où trouver la clé ?</b><br>
+      Groq : console.groq.com → API Keys → Create. Elle commence par <b>gsk_</b>.<br>
+      La clé reste sur cet appareil, elle n'est envoyée qu'à Groq.
+    </div>
+
+    <div class="actions" style="margin-top:16px">
+      <button id="btnFermerTiroir">Fermer</button>
+      <button id="btnToutEffacer" style="color:#fca5a5;border-color:rgba(239,68,68,.4)">Tout effacer</button>
+    </div>
+  </div>
+</div>
+
+<script>
+"use strict";
+/* =========================================================================
+   YANIS — environnement intelligent personnel
+   Une seule intelligence, une seule conversation, une seule continuité.
+   Fichier autonome : aucune dépendance, aucun build.
+   ========================================================================= */
+
+/* ------------------------------------------------------------------ 0. MAISON */
+var $ = function (s, r) { return (r || document).querySelector(s); };
+var $$ = function (s, r) { return Array.prototype.slice.call((r || document).querySelectorAll(s)); };
+var aDeg = function (d) { return d * Math.PI / 180; };
+var horloge = function () { return performance.now(); };
+
+/* ------------------------------------------------------------------ 1. ETATS */
+var ETATS = {
+  VEILLE:       { couleur: "#38bdf8", vitesse: .35, amplitude: .30, libelle: "VEILLE" },
+  ECOUTE:       { couleur: "#34d399", vitesse: 1.5, amplitude: 1.10, libelle: "ÉCOUTE" },
+  COMPREHENSION:{ couleur: "#a78bfa", vitesse: 1.1, amplitude: .70, libelle: "COMPRÉHENSION" },
+  REFLEXION:    { couleur: "#60a5fa", vitesse: 1.9, amplitude: .95, libelle: "RÉFLEXION" },
+  ACTION:       { couleur: "#fbbf24", vitesse: 2.6, amplitude: 1.25, libelle: "ACTION" },
+  REPONSE:      { couleur: "#f472b6", vitesse: 1.25, amplitude: .85, libelle: "RÉPONSE" },
+  ERREUR:       { couleur: "#ef4444", vitesse: 2.2, amplitude: 1.0,  libelle: "ERREUR" }
+};
+
+var etatCourant = "VEILLE";
+var etatDepuis = horloge();
+var niveauAudio = 0;          // 0..1, alimenté par le micro
+var etatMinuteur = 0;
+
+function setEtat(nom, retourAuto) {
+  if (!ETATS[nom]) return;
+  if (etatCourant === nom && !retourAuto) return;
+  etatCourant = nom;
+  etatDepuis = horloge();
+  var e = ETATS[nom];
+  document.documentElement.style.setProperty("--st", e.couleur);
+  document.documentElement.style.setProperty("--st2", e.couleur);
+  var lbl = $("#etatLabel");
+  if (lbl) lbl.textContent = e.libelle;
+  if (etatMinuteur) { clearTimeout(etatMinuteur); etatMinuteur = 0; }
+  if (retourAuto) {
+    etatMinuteur = setTimeout(function () {
+      etatMinuteur = 0;
+      if (etatCourant === nom) setEtat("VEILLE");
+    }, retourAuto);
+  }
+}
+
+/* ------------------------------------------------------------------ 2. STOCKAGE */
+var LS = (function () {
+  var ok = false;
+  try {
+    localStorage.setItem("__y", "1");
+    localStorage.removeItem("__y");
+    ok = true;
+  } catch (e) { ok = false; }
+  return {
+    dispo: ok,
+    lire: function (k, defaut) {
+      if (!ok) return defaut;
+      try {
+        var v = localStorage.getItem(k);
+        if (v === null) return defaut;
+        return JSON.parse(v);
+      } catch (e) { return defaut; }
+    },
+    ecrire: function (k, v) {
+      if (!ok) return false;
+      try { localStorage.setItem(k, JSON.stringify(v)); return true; }
+      catch (e) { toast("Stockage plein : impossible d'enregistrer"); return false; }
+    },
+    effacer: function (k) { if (ok) { try { localStorage.removeItem(k); } catch (e) {} } }
+  };
+})();
+
+/* ------------------------------------------------------------------ 3. TOAST */
+var toastTimer = 0;
+function toast(txt, duree) {
+  var t = $("#toast");
+  if (!t) return;
+  t.textContent = txt;
+  t.classList.add("on");
+  if (toastTimer) clearTimeout(toastTimer);
+  toastTimer = setTimeout(function () { t.classList.remove("on"); }, duree || 2600);
+}
+
+/* ------------------------------------------------------------------ 4. CIEL */
+(function ciel() {
+  var c = $("#ciel"), x = c.getContext("2d");
+  var etoiles = [], l = 0, h = 0, dpr = 1, t0 = horloge();
+
+  function taille() {
+    dpr = Math.min(window.devicePixelRatio || 1, 2);
+    l = window.innerWidth; h = window.innerHeight;
+    c.width = Math.floor(l * dpr); c.height = Math.floor(h * dpr);
+    c.style.width = l + "px"; c.style.height = h + "px";
+    x.setTransform(dpr, 0, 0, dpr, 0, 0);
+    etoiles = [];
+    var n = Math.min(140, Math.round(l * h / 8000));
+    for (var i = 0; i < n; i++) {
+      etoiles.push({
+        x: Math.random() * l, y: Math.random() * h,
+        r: Math.random() * 1.1 + .25,
+        p: Math.random() * 6.28,
+        v: Math.random() * .5 + .15
+      });
+    }
+  }
+  taille();
+  window.addEventListener("resize", taille);
+
+  function boucle() {
+    var t = (horloge() - t0) / 1000;
+    x.clearRect(0, 0, l, h);
+    var accent = getComputedStyle(document.documentElement).getPropertyValue("--st").trim() || "#38bdf8";
+
+    /* halo bas */
+    var g = x.createRadialGradient(l / 2, h * 1.05, 0, l / 2, h * 1.05, Math.max(l, h) * .75);
+    g.addColorStop(0, hexa(accent, .13));
+    g.addColorStop(1, "rgba(0,0,0,0)");
+    x.fillStyle = g;
+    x.fillRect(0, 0, l, h);
+
+    /* etoiles */
+    for (var i = 0; i < etoiles.length; i++) {
+      var s = etoiles[i];
+      var a = .18 + .55 * (0.5 + 0.5 * Math.sin(t * s.v + s.p));
+      x.beginPath();
+      x.arc(s.x, s.y - (t * s.v * 3) % h, s.r, 0, 6.2832);
+      x.fillStyle = "rgba(200,230,255," + a.toFixed(3) + ")";
+      x.fill();
+    }
+    requestAnimationFrame(boucle);
+  }
+  boucle();
+})();
+
+function hexa(hex, a) {
+  hex = (hex || "").replace("#", "");
+  if (hex.length === 3) hex = hex[0] + hex[0] + hex[1] + hex[1] + hex[2] + hex[2];
+  if (hex.length !== 6) return "rgba(56,189,248," + a + ")";
+  var r = parseInt(hex.substr(0, 2), 16), v = parseInt(hex.substr(2, 2), 16), b = parseInt(hex.substr(4, 2), 16);
+  return "rgba(" + r + "," + v + "," + b + "," + a + ")";
+}
+
+/* ------------------------------------------------------------------ 5. REACTEUR */
+var Reacteur = (function () {
+  var c = $("#reacteur"), x = c.getContext("2d");
+  var l = 0, h = 0, dpr = 1, t0 = horloge();
+  var particules = [];
+  var niveauLisse = 0;
+  var invalide = false;
+
+  function taille() {
+    dpr = Math.min(window.devicePixelRatio || 1, 2);
+    var r = c.getBoundingClientRect();
+    l = Math.max(120, r.width || 240);
+    h = Math.max(120, r.height || 240);
+    c.width = Math.floor(l * dpr); c.height = Math.floor(h * dpr);
+    x.setTransform(dpr, 0, 0, dpr, 0, 0);
+    particules.length = 0;
+    for (var i = 0; i < 26; i++) {
+      particules.push({
+        a: Math.random() * 6.2832,
+        r: 0.55 + Math.random() * 0.42,
+        v: (Math.random() * .55 + .2) * (Math.random() < .5 ? -1 : 1),
+        t: Math.random() * 4
+      });
+    }
+  }
+  setTimeout(taille, 30);
+  window.addEventListener("resize", taille);
+
+  function dessine() {
+    var t = (horloge() - t0) / 1000;
+    var e = ETATS[etatCourant];
+    var cx = l / 2, cy = h / 2;
+    var base = Math.min(l, h) * 0.255;
+
+    /* lissage du niveau audio */
+    niveauLisse += (niveauAudio - niveauLisse) * 0.14;
+    var amp = e.amplitude * (0.55 + niveauLisse * 1.5);
+    var puls = Math.sin(t * e.vitesse * 2.2) * 0.045 * e.amplitude;
+    var ray = base * (1 + puls + niveauLisse * 0.16);
+
+    x.clearRect(0, 0, l, h);
+
+    /* coeur lumineux */
+    var g = x.createRadialGradient(cx, cy, 0, cx, cy, ray * 2.5);
+    g.addColorStop(0, hexa(e.couleur, .55));
+    g.addColorStop(.36, hexa(e.couleur, .18));
+    g.addColorStop(1, "rgba(0,0,0,0)");
+    x.fillStyle = g;
+    x.beginPath(); x.arc(cx, cy, ray * 2.5, 0, 6.2832); x.fill();
+
+    /* sphere */
+    var gs = x.createRadialGradient(cx - ray * .3, cy - ray * .35, ray * .05, cx, cy, ray);
+    gs.addColorStop(0, "#ffffff");
+    gs.addColorStop(.22, hexa(e.couleur, .95));
+    gs.addColorStop(.72, hexa(e.couleur, .30));
+    gs.addColorStop(1, "rgba(3,6,13,.15)");
+    x.fillStyle = gs;
+    x.beginPath(); x.arc(cx, cy, ray, 0, 6.2832); x.fill();
+
+    /* anneaux */
+    var anneaux = [
+      { r: ray * 1.42, v: 0.42 * e.vitesse, d: 46, w: 2.4, a: .85 },
+      { r: ray * 1.68, v: -0.28 * e.vitesse, d: 22, w: 1.6, a: .55 },
+      { r: ray * 1.95, v: 0.17 * e.vitesse, d: 8, w: 1.1, a: .35 }
+    ];
+    for (var i = 0; i < anneaux.length; i++) {
+      var an = anneaux[i];
+      x.save();
+      x.translate(cx, cy);
+      x.rotate(t * an.v + i * .7);
+      x.beginPath();
+      x.arc(0, 0, an.r * (1 + niveauLisse * .1), 0, Math.PI * 2);
+      x.strokeStyle = hexa(e.couleur, an.a * (0.55 + 0.45 * amp / 1.2));
+      x.lineWidth = an.w;
+      x.setLineDash([an.d, an.d * 0.62]);
+      x.lineCap = "round";
+      x.stroke();
+      x.restore();
+    }
+
+    /* particules orbitales */
+    for (var j = 0; j < particules.length; j++) {
+      var p = particules[j];
+      var ang = p.a + t * p.v * e.vitesse;
+      var rad = ray * (p.r + Math.sin(t * 1.5 + p.t) * 0.06) * (1 + niveauLisse * .18);
+      var px = cx + Math.cos(ang) * rad;
+      var py = cy + Math.sin(ang) * rad * 0.92;
+      x.beginPath();
+      x.arc(px, py, 1.5 + nivel(p) * .9, 0, 6.2832);
+      x.fillStyle = hexa(e.couleur, .55 + .35 * Math.sin(t * 2 + p.t));
+      x.fill();
+    }
+
+    /* tic central quand on reflechit */
+    if (etatCourant === "REFLEXION") {
+      x.beginPath();
+      x.arc(cx, cy, ray * (1.02 + 0.05 * Math.sin(t * 6)), 0, 6.2832);
+      x.strokeStyle = "rgba(255,255,255,.55)";
+      x.lineWidth = 1.5;
+      x.stroke();
+    }
+
+    requestAnimationFrame(dessine);
+  }
+  function nivel(p) { return 0.5 + 0.5 * Math.sin(p.t * 3); }
+
+  requestAnimationFrame(dessine);
+  return { taille: taille };
+})();
+
+/* ------------------------------------------------------------------ 6. FENETRES */
+var Fen = (function () {
+  var racine = $("#fenetres");
+  var liste = [];         // {id,type,titre,data,x,y,w,h,z,reduit}
+  var zMax = 10;
+  var compteur = 0;
+
+  function id() { compteur++; return "f" + Date.now().toString(36) + compteur.toString(36); }
+
+  function defautGeom(n) {
+    var vw = window.innerWidth, vh = window.innerHeight;
+    var w = Math.min(vw - 24, 520);
+    var h = Math.min(Math.round(vh * 0.44), 460);
+    var dec = (n % 4) * 22;
+    return {
+      x: Math.max(10, (vw - w) / 2 + dec - 33),
+      y: Math.max(66, Math.round(vh * 0.16) + dec),
+      w: w, h: h
+    };
+  }
+
+  function creer(spec) {
+    var n = liste.length;
+    var g = defautGeom(n);
+    var f = {
+      id: id(),
+      type: spec.type || "document",
+      titre: spec.titre || "Sans titre",
+      data: spec.data || {},
+      x: g.x, y: g.y, w: g.w, h: g.h,
+      z: ++zMax, reduit: false
+    };
+    liste.push(f);
+    return f;
+  }
+
+  function el(f) { return racine.querySelector('[data-id="' + f.id + '"]'); }
+
+  function rendre(f) {
+    var d = el(f);
+    if (!d) {
+      d = document.createElement("section");
+      d.className = "fen";
+      d.dataset.id = f.id;
+      racine.appendChild(d);
+      brancherGlisser(d, f);
+      brancherRedim(d, f);
+      d.addEventListener("pointerdown", function () { premierPlan(f); }, true);
+    }
+    d.style.left = f.x + "px";
+    d.style.top = f.y + "px";
+    d.style.width = f.w + "px";
+    d.style.height = f.reduit ? "42px" : f.h + "px";
+    d.style.zIndex = f.z;
+    d.classList.toggle("reduit", !!f.reduit);
+
+    d.innerHTML =
+      '<div class="fen-t">' +
+        '<span class="fen-titre"></span>' +
+        '<div class="fen-b">' +
+          '<button data-a="min" aria-label="Réduire">' + (f.reduit ? "&#9650;" : "&#9660;") + '</button>' +
+          '<button data-a="fermer" aria-label="Fermer">&#10005;</button>' +
+        '</div>' +
+      '</div>' +
+      '<div class="fen-c"></div>' +
+      '<div class="fen-r"></div>';
+
+    $(".fen-titre", d).textContent = f.titre;
+    $(".fen-c", d).appendChild(contenu(f));
+
+    d.querySelector('[data-a="min"]').onclick = function (ev) {
+      ev.stopPropagation(); f.reduit = !f.reduit; rendre(f); sauver();
+    };
+    d.querySelector('[data-a="fermer"]').onclick = function (ev) {
+      ev.stopPropagation(); fermer(f.id);
+    };
+    majOutils();
+  }
+
+  /* ---------- contenus ---------- */
+  function contenu(f) {
+    var g = document.createElement("div");
+    var d = f.data || {};
+
+    if (f.type === "tableau" || f.type === "planning") {
+      g.className = "tableau";
+      var cols = d.colonnes && d.colonnes.length ? d.colonnes : ["Élément"];
+      var lig = d.lignes || [];
+      var t = document.createElement("table");
+      t.className = "grille";
+      var th = document.createElement("tr");
+      for (var c = 0; c < cols.length; c++) {
+        var e = document.createElement("th"); e.textContent = cols[c]; th.appendChild(e);
+      }
+      t.appendChild(th);
+      for (var i = 0; i < lig.length; i++) {
+        t.appendChild(ligneTableau(f, lig[i], i, cols.length));
+      }
+      g.appendChild(t);
+      g.appendChild(pied(f, ["+ ligne"]));
+      return g;
+    }
+
+    if (f.type === "liste") {
+      g.className = "liste-boite";
+      var ul = document.createElement("ul"); ul.className = "liste";
+      var els = d.elements || [];
+      for (var k = 0; k < els.length; k++) ul.appendChild(itemListe(f, els[k], k));
+      g.appendChild(ul);
+      g.appendChild(pied(f, ["+ élément"]));
+      return g;
+    }
+
+    if (f.type === "kanban") {
+      g.className = "kb";
+      var col = d.colonnes || [];
+      for (var m = 0; m < col.length; m++) {
+        var cc = document.createElement("div"); cc.className = "col";
+        var hh = document.createElement("h4"); hh.textContent = col[m].nom || "Colonne";
+        cc.appendChild(hh);
+        var cartes = col[m].cartes || [];
+        for (var z = 0; z < cartes.length; z++) {
+          var ca = document.createElement("div"); ca.className = "carte";
+          ca.textContent = typeof cartes[z] === "string" ? cartes[z] : (cartes[z].texte || "");
+          cc.appendChild(ca);
+        }
+        g.appendChild(cc);
+      }
+      return g;
+    }
+
+    if (f.type === "graphique") {
+      g.className = "gr";
+      var ser = d.series || [];
+      var max = 1;
+      for (var s = 0; s < ser.length; s++) max = Math.max(max, Number(ser[s].valeur) || 0);
+      for (var q = 0; q < ser.length; q++) {
+        var L = document.createElement("div"); L.className = "ligne";
+        var nm = document.createElement("span"); nm.className = "nom"; nm.textContent = ser[q].nom || "";
+        var ba = document.createElement("span"); ba.className = "barre";
+        var ii = document.createElement("i");
+        ii.style.width = Math.max(2, Math.round((Number(ser[q].valeur) || 0) / max * 100)) + "%";
+        ba.appendChild(ii);
+        var va = document.createElement("span"); va.className = "val"; va.textContent = ser[q].valeur;
+        L.appendChild(nm); L.appendChild(ba); L.appendChild(va);
+        g.appendChild(L);
+      }
+      return g;
+    }
+
+    /* document par defaut */
+    g.className = "doc";
+    if (d.titre) { var t2 = document.createElement("h3"); t2.textContent = d.titre; g.appendChild(t2); }
+    var paras = d.paragraphes || (d.texte ? String(d.texte).split(/\n+/) : []);
+    for (var p = 0; p < paras.length; p++) {
+      var pe = document.createElement("p"); pe.textContent = paras[p]; g.appendChild(pe);
+    }
+    if (!paras.length) {
+      var pv = document.createElement("p");
+      pv.textContent = "Ce document est vide. Demande-moi de le remplir.";
+      pv.style.color = "#8fb3cc";
+      g.appendChild(pv);
+    }
+    return g;
+  }
+
+  function ligneTableau(f, ligne, idx, nbCols) {
+    var tr = document.createElement("tr");
+    for (var c = 0; c < nbCols; c++) {
+      var td = document.createElement("td");
+      td.textContent = ligne[c] == null ? "" : ligne[c];
+      td.contentEditable = "true";
+      td.spellcheck = false;
+      var cc = c, ii = idx;
+      td.addEventListener("input", function () {
+        f.data.lignes[ii][cc] = this.textContent;
+      });
+      td.addEventListener("blur", function () { sauver(); });
+      if (c === 0) td.style.fontWeight = "650";
+      tr.appendChild(td);
+    }
+    return tr;
+  }
+
+  function itemListe(f, element, idx) {
+    var li = document.createElement("li");
+    var fait = !!(element && element.fait);
+    li.className = fait ? "fait" : "";
+    var co = document.createElement("span"); co.className = "coche"; co.textContent = fait ? "&#10003;" : "";
+    var tx = document.createElement("span"); tx.className = "txt";
+    tx.textContent = typeof element === "string" ? element : (element.texte || "");
+    tx.contentEditable = "true"; tx.spellcheck = false;
+    var ii = idx;
+    tx.addEventListener("input", function () {
+      var cur = f.data.elements[ii];
+      if (typeof cur === "string") f.data.elements[ii] = this.textContent;
+      else cur.texte = this.textContent;
+    });
+    tx.addEventListener("blur", function () { sauver(); });
+    co.onclick = function () {
+      var cur = f.data.elements[ii];
+      var etait = typeof cur === "string" ? false : !!cur.fait;
+      if (typeof cur === "string") f.data.elements[ii] = { texte: cur, fait: !etait };
+      else cur.fait = !etait;
+      rendre(f); sauver();
+    };
+    li.appendChild(co); li.appendChild(tx);
+    return li;
+  }
+
+  function pied(f, boutons) {
+    var p = document.createElement("div"); p.className = "pied-fen";
+    for (var i = 0; i < boutons.length; i++) {
+      var b = document.createElement("button");
+      b.textContent = boutons[i];
+      (function (txt) {
+        b.onclick = function () { ajouterLigne(f); };
+      })(boutons[i]);
+      p.appendChild(b);
+    }
+    var sup = document.createElement("button");
+    sup.textContent = "supprimer la dernière";
+    sup.onclick = function () {
+      if (f.type === "liste" && f.data.elements.length) f.data.elements.pop();
+      else if (f.data.lignes && f.data.lignes.length) f.data.lignes.pop();
+      rendre(f); sauver();
+    };
+    p.appendChild(sup);
+    return p;
+  }
+
+  function ajouterLigne(f) {
+    if (f.type === "liste") {
+      if (!f.data.elements) f.data.elements = [];
+      f.data.elements.push({ texte: "Nouvel élément", fait: false });
+    } else {
+      if (!f.data.lignes) f.data.lignes = [];
+      var nb = (f.data.colonnes || []).length || 1;
+      var L = [];
+      for (var i = 0; i < nb; i++) L.push(i === 0 ? "Nouvelle ligne" : "");
+      f.data.lignes.push(L);
+    }
+    rendre(f); sauver();
+  }
+
+  /* ---------- deplacement / redimensionnement ---------- */
+  function brancherGlisser(d, f) {
+    var barre = null, sx = 0, sy = 0, ox = 0, oy = 0, actif = false;
+    d.addEventListener("pointerdown", function (ev) {
+      if (!ev.target.closest(".fen-t")) return;
+      if (ev.target.closest("button")) return;
+      barre = ev.target.closest(".fen-t");
+      actif = true;
+      sx = ev.clientX; sy = ev.clientY; ox = f.x; oy = f.y;
+      d.setPointerCapture && d.setPointerCapture(ev.pointerId);
+    });
+    d.addEventListener("pointermove", function (ev) {
+      if (!actif) return;
+      var nx = ox + (ev.clientX - sx);
+      var ny = oy + (ev.clientY - sy);
+      var maxX = window.innerWidth - 60, maxY = window.innerHeight - 60;
+      nx = Math.max(-f.w + 70, Math.min(nx, maxX));
+      ny = Math.max(52, Math.min(ny, maxY));
+      f.x = nx; f.y = ny;
+      d.style.left = nx + "px";
+      d.style.top = ny + "px";
+    });
+    d.addEventListener("pointerup", function () {
+      if (!actif) return;
+      actif = false; sauver();
+    });
+    d.addEventListener("pointercancel", function () { actif = false; });
+  }
+
+  function brancherRedim(d, f) {
+    var poignee = null, sx = 0, sy = 0, ow = 0, oh = 0, actif = false;
+    d.addEventListener("pointerdown", function (ev) {
+      if (!ev.target.classList.contains("fen-r")) return;
+      poignee = ev.target; actif = true;
+      sx = ev.clientX; sy = ev.clientY; ow = f.w; oh = f.h;
+      poignee.setPointerCapture && poignee.setPointerCapture(ev.pointerId);
+      ev.preventDefault();
+    });
+    d.addEventListener("pointermove", function (ev) {
+      if (!actif) return;
+      var nw = Math.max(240, Math.min(ow + (ev.clientX - sx), window.innerWidth - f.x - 6));
+      var nh = Math.max(150, Math.min(oh + (ev.clientY - sy), window.innerHeight - f.y - 6));
+      f.w = nw; f.h = nh;
+      d.style.width = nw + "px";
+      d.style.height = nh + "px";
+    });
+    d.addEventListener("pointerup", function () { if (actif) { actif = false; sauver(); } });
+  }
+
+  function premierPlan(f) {
+    if (f.z === zMax) return;
+    f.z = ++zMax;
+    var d = el(f); if (d) d.style.zIndex = f.z;
+  }
+
+  /* ---------- API ---------- */
+  function ouvrir(spec) {
+    var f = creer(spec);
+    rendre(f);
+    $("#scene").classList.add("compact");
+    majOutils();
+    sauver();
+    return f;
+  }
+
+  function fermer(fid) {
+    var i = -1;
+    for (var k = 0; k < liste.length; k++) if (liste[k].id === fid) i = k;
+    if (i < 0) return;
+    var d = el(liste[i]);
+    if (d) d.remove();
+    liste.splice(i, 1);
+    if (!liste.length) $("#scene").classList.remove("compact");
+    majOutils();
+    sauver();
+  }
+
+  function fermerTout() {
+    while (liste.length) fermer(liste[liste.length - 1].id);
+  }
+
+  function trouver(fid) {
+    for (var k = 0; k < liste.length; k++) if (liste[k].id === fid) return liste[k];
+    return null;
+  }
+
+  function majOutils() {
+    var b = $("#barre-outils");
+    if (b) b.hidden = liste.length === 0;
+  }
+
+  function mosaique() {
+    if (liste.length < 2) return;
+    var vw = window.innerWidth, vh = window.innerHeight;
+    var haut = 56, bas = 96;
+    var dispo = vh - haut - bas;
+    var hFr = Math.max(120, Math.floor(dispo / liste.length));
+    for (var i = 0; i < liste.length; i++) {
+      var f = liste[i];
+      f.x = 8; f.y = haut + i * hFr; f.w = vw - 16; f.h = hFr - 8;
+      if (f.reduit) f.reduit = false;
+      rendre(f);
+    }
+    sauver();
+  }
+
+  function sauver() {
+    var etat = liste.map(function (f) {
+      return { id: f.id, type: f.type, titre: f.titre, data: f.data,
+               x: f.x, y: f.y, w: f.w, h: f.h, z: f.z, reduit: f.reduit };
+    });
+    LS.ecrire("yanis.fenetres", etat);
+  }
+
+  function restaurer() {
+    var etat = LS.lire("yanis.fenetres", []);
+    if (!etat || !etat.length) return;
+    liste = etat;
+    for (var i = 0; i < liste.length; i++) {
+      if (!liste[i].type) liste[i].type = "document";
+      zMax = Math.max(zMax, liste[i].z || 10);
+      rendre(liste[i]);
+    }
+    if (liste.length) $("#scene").classList.add("compact");
+    majOutils();
+  }
+
+  return {
+    ouvrir: ouvrir, fermer: fermer, fermerTout: fermerTout, trouver: trouver,
+    rendre: rendre, sauver: sauver, restaurer: restaurer, mosaique: mosaique,
+    tout: function () { return liste; }
+  };
+})();
+
+$("#btnMosaique").onclick = function () { Fen.mosaique(); };
+$("#btnFermerTout").onclick = function () { Fen.fermerTout(); };
+
+/* ------------------------------------------------------------------ 7. PAROLE */
+var direTimer = 0;
+function dire(texte, avecVoix) {
+  var p = $("#parole");
+  if (!p || !texte) return;
+  p.classList.remove("vide");
+  p.textContent = "";
+  var mots = String(texte).split(/\s+/);
+  var i = 0;
+  if (direTimer) clearInterval(direTimer);
+  direTimer = setInterval(function () {
+    if (i >= mots.length) { clearInterval(direTimer); direTimer = 0; return; }
+    p.textContent += (i ? " " : "") + mots[i];
+    i++;
+  }, 42);
+  if (avecVoix !== false) voix.lire(texte);
+}
+
+function muet() { $("#parole").classList.add("vide"); }
+
+/* ------------------------------------------------------------------ 8. VOIX */
+var voix = (function () {
+  var dispo = ("speechSynthesis" in window);
+  var actif = false;
+
+  function lire(txt) {
+    if (!dispo || !txt) return;
+    try {
+      window.speechSynthesis.cancel();
+      var u = new SpeechSynthesisUtterance(String(txt).slice(0, 600));
+      u.lang = "fr-FR";
+      u.rate = 1.02;
+      u.pitch = .92;
+      window.speechSynthesis.speak(u);
+    } catch (e) {}
+  }
+  function stop() { if (dispo) { try { window.speechSynthesis.cancel(); } catch (e) {} } }
+  return { lire: lire, stop: stop, dispo: dispo };
+})();
+
+/* ------------------------------------------------------------------ 9. ECOUTE */
+var Ecoute = (function () {
+  var reco = null, enCours = false, onResultat = null;
+
+  function natif() {
+    return window.ArenaAndroid && typeof window.ArenaAndroid.startListening === "function";
+  }
+
+  function demarrer(cb) {
+    onResultat = cb;
+    if (enCours) { arreter(); return; }
+    voix.stop();
+
+    if (natif()) {
+      enCours = true;
+      $("#btnMicro").classList.add("actif");
+      window.__yanisEntendu = function (txt) {
+        enCours = false;
+        $("#btnMicro").classList.remove("actif");
+        if (txt && onResultat) onResultat(String(txt));
+      };
+      try { window.ArenaAndroid.startListening("fr-FR"); }
+      catch (e) { enCours = false; $("#btnMicro").classList.remove("actif"); toast("Micro indisponible"); }
+      return;
+    }
+
+    var SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+    if (!SR) {
+      toast("Le micro n'est pas disponible ici. Utilise le clavier.");
+      return;
+    }
+    try {
+      reco = new SR();
+      reco.lang = "fr-FR";
+      reco.continuous = false;
+      reco.interimResults = true;
+      reco.maxAlternatives = 1;
+      enCours = true;
+      $("#btnMicro").classList.add("actif");
+      setEtat("ECOUTE");
+
+      reco.onresult = function (ev) {
+        var txt = "";
+        for (var i = ev.resultIndex; i < ev.results.length; i++) {
+          txt += ev.results[i][0].transcript;
+        }
+        if (ev.results[ev.results.length - 1].isFinal) {
+          enCours = false;
+          $("#btnMicro").classList.remove("actif");
+          if (txt.trim() && onResultat) onResultat(txt.trim());
+        }
+      };
+      reco.onerror = function (ev) {
+        enCours = false;
+        $("#btnMicro").classList.remove("actif");
+        if (ev.error === "not-allowed") toast("Autorise le micro dans Android");
+        else if (ev.error !== "aborted") toast("Je n'ai pas entendu");
+        setEtat("VEILLE");
+      };
+      reco.onend = function () {
+        enCours = false;
+        $("#btnMicro").classList.remove("actif");
+        if (etatCourant === "ECOUTE") setEtat("VEILLE");
+      };
+      reco.start();
+    } catch (e) {
+      enCours = false;
+      $("#btnMicro").classList.remove("actif");
+      toast("Micro indisponible. Utilise le clavier.");
+    }
+  }
+
+  function arreter() {
+    if (reco) { try { reco.stop(); } catch (e) {} }
+    if (natif() && window.ArenaAndroid.stopListening) {
+      try { window.ArenaAndroid.stopListening(); } catch (e) {}
+    }
+    enCours = false;
+    $("#btnMicro").classList.remove("actif");
+    setEtat("VEILLE");
+  }
+
+  return { demarrer: demarrer, arreter: arreter, enCours: function () { return enCours; } };
+})();
+
+$("#btnMicro").onclick = function () {
+  if (Ecoute.enCours()) { Ecoute.arreter(); return; }
+  Ecoute.demarrer(function (txt) { envoyer(txt); });
+};
+
+/* ------------------------------------------------------------------ 10. REGLAGES */
+var FOURNISSEURS = {
+  groq: {
+    base: "https://api.groq.com/openai/v1",
+    modele: "llama-3.3-70b-versatile",
+    nom: "Groq"
+  },
+  openrouter: {
+    base: "https://openrouter.ai/api/v1",
+    modele: "meta-llama/llama-3.3-70b-instruct:free",
+    nom: "OpenRouter"
+  }
+};
+
+var Config = {
+  lire: function () {
+    var c = LS.lire("yanis.config", null);
+    if (!c) {
+      /* tentative de récupération des clés déjà saisies dans ARENA//X */
+      var anciennes = LS.lire("ax.keys", null) || LS.lire("arena.keys", null);
+      c = { fournisseur: "groq", cle: "", modele: FOURNISSEURS.groq.modele };
+      if (anciennes && typeof anciennes === "object") {
+        if (anciennes.groq) { c.fournisseur = "groq"; c.cle = anciennes.groq; }
+        else if (anciennes.openrouter) { c.fournisseur = "openrouter"; c.cle = anciennes.openrouter; c.modele = FOURNISSEURS.openrouter.modele; }
+      }
+    }
+    if (!c.fournisseur || !FOURNISSEURS[c.fournisseur]) c.fournisseur = "groq";
+    if (!c.modele) c.modele = FOURNISSEURS[c.fournisseur].modele;
+    return c;
+  },
+  ecrire: function (c) { LS.ecrire("yanis.config", c); },
+  prete: function () {
+    var c = this.lire();
+    return !!(c.cle && c.cle.length > 12);
+  }
+};
+
+/* ------------------------------------------------------------------ 11. IA */
+function appelIA(messages) {
+  var c = Config.lire();
+  var f = FOURNISSEURS[c.fournisseur] || FOURNISSEURS.groq;
+  var entetes = {
+    "Content-Type": "application/json",
+    "Authorization": "Bearer " + c.cle
+  };
+  if (c.fournisseur === "openrouter") {
+    entetes["HTTP-Referer"] = "https://github.com/Yandevil974";
+    entetes["X-Title"] = "YANIS";
+  }
+
+  return fetch(f.base + "/chat/completions", {
+    method: "POST",
+    headers: entetes,
+    body: JSON.stringify({
+      model: c.modele,
+      messages: messages,
+      temperature: 0.35,
+      max_tokens: 2200,
+      response_format: { type: "json_object" }
+    })
+  }).then(function (r) {
+    if (!r.ok) {
+      return r.text().then(function (t) {
+        var msg = "Erreur " + r.status;
+        try { var j = JSON.parse(t); if (j.error && j.error.message) msg += " : " + j.error.message; } catch (e) {}
+        throw new Error(msg + " (" + f.nom + ")");
+      });
+    }
+    return r.json();
+  }).then(function (j) {
+    if (!j.choices || !j.choices[0] || !j.choices[0].message) throw new Error("Réponse illisible du modèle");
+    return j.choices[0].message.content || "";
+  });
+}
+
+/* ------------------------------------------------------------------ 12. PROMPT */
+var PROMPT_SYSTEME = [
+  "Tu es YANIS, l'intelligence centrale d'un environnement personnel.",
+  "Tu ne réponds JAMAIS en texte libre : tu réponds UNIQUEMENT par un objet JSON valide, sans balise, sans commentaire.",
+  "",
+  "Structure exacte :",
+  '{"parole":"ce que tu dis à l\'utilisateur","etapes":[...],"memoire":{"cle":"valeur"}}',
+  "",
+  "REGLES DE PAROLE :",
+  "- français simple, phrases courtes, aucun markdown, aucun emoji",
+  "- 1 à 4 phrases maximum, à l'oral",
+  "- tu décris ce que tu fais réellement, jamais ce que tu ne fais pas",
+  "- si une information essentielle manque, pose UNE seule question dans parole et laisse etapes vide",
+  "- tu ne dis jamais 'je ne peux pas' si un outil le permet",
+  "",
+  "OUTILS (chaque étape est un objet avec la clé outil) :",
+  '{"outil":"fenetre","type":"liste|tableau|planning|document|kanban|graphique","titre":"...","colonnes":["..."],"lignes":[["..."]],"elements":["..."],"paragraphes":["..."],"series":[{"nom":"...","valeur":12}]}',
+  '{"outil":"ajouter","fenetre":"ID","elements":["..."],"lignes":[["..."]]}',
+  '{"outil":"remplacer","fenetre":"ID","lignes":[["..."]]}',
+  '{"outil":"fermer","fenetre":"ID"}',
+  "",
+  "AUTONOMIE — IMPERATIF :",
+  "- Quand l'utilisateur demande une création, tu CRÉES la fenêtre et tu la REMPLIS immédiatement avec du vrai contenu.",
+  "- Tu n'ouvres jamais une fenêtre vide.",
+  "- Tu ne demandes pas de confirmation pour une action ordinaire : tu agis.",
+  "- Tu inventes le contenu plausible quand c'est une aide à l'organisation (planning, liste de tâches, plan).",
+  "- Tu ne présentes jamais une donnée inventée comme un fait vérifié : pour un chiffre réel incertain, tu mets 'à vérifier'.",
+  "",
+  "CHOIX DU FORMAT :",
+  "- planning / réunion / organisation dans le temps → planning, colonnes [\"Moment\",\"Quoi\",\"Qui\",\"Notes\"]",
+  "- liste de tâches / courses / idées → liste",
+  "- comparaison / données chiffrées → tableau",
+  "- étapes d'un projet → kanban",
+  "- classement / répartition → graphique",
+  "- texte à lire / lettre / note → document",
+  "- conversation simple, question, explication → aucune étape, seulement parole",
+  "",
+  "Tu ne crées une fenêtre que si elle apporte une valeur réelle. Pour une simple question, etapes reste vide.",
+  "Réponds en français."
+].join("\n");
+
+/* ------------------------------------------------------------------ 13. CONTEXTE */
+var Conversation = {
+  messages: [],
+  ajouter: function (role, contenu) {
+    this.messages.push({ role: role, content: contenu });
+    if (this.messages.length > 16) this.messages.splice(0, this.messages.length - 16);
+    LS.ecrire("yanis.conversation", this.messages);
+  },
+  charger: function () {
+    var m = LS.lire("yanis.conversation", []);
+    if (m && m.length) this.messages = m;
+  },
+  vider: function () { this.messages = []; LS.effacer("yanis.conversation"); }
+};
+
+function etatFenetresTexte() {
+  var t = Fen.tout();
+  if (!t.length) return "Aucune fenêtre ouverte.";
+  var l = ["Fenêtres ouvertes (utilise l'identifiant dans \"fenetre\") :"];
+  for (var i = 0; i < t.length; i++) {
+    l.push('- ' + t[i].id + ' : ' + t[i].titre + ' (' + t[i].type + ')');
+  }
+  return l.join("\n");
+}
+
+function memoireTexte() {
+  var m = LS.lire("yanis.memoire", {});
+  var cles = Object.keys(m);
+  if (!cles.length) return "";
+  var l = ["Informations déjà connues de l'utilisateur :"];
+  for (var i = 0; i < cles.length; i++) l.push("- " + cles[i] + " : " + m[cles[i]]);
+  return l.join("\n");
+}
+
+/* ------------------------------------------------------------------ 14. EXECUTION */
+function extraireJSON(txt) {
+  if (!txt) return null;
+  var s = String(txt).trim();
+  s = s.replace(/^```(?:json)?/i, "").replace(/```$/, "").trim();
+  var d = s.indexOf("{"), f = s.lastIndexOf("}");
+  if (d < 0 || f <= d) return null;
+  var brute = s.slice(d, f + 1);
+  try { return JSON.parse(brute); }
+  catch (e) {
+    /* deuxieme chance : retirer les virgules traînantes */
+    try { return JSON.parse(brute.replace(/,\s*([}\]])/g, "$1")); }
+    catch (e2) { return null; }
+  }
+}
+
+function executerPlan(plan) {
+  var etapes = plan.etapes || [];
+  if (!etapes.length) return Promise.resolve();
+
+  setEtat("ACTION");
+  var cree = [];
+
+  for (var i = 0; i < etapes.length; i++) {
+    var e = etapes[i];
+    if (!e || !e.outil) continue;
+    try {
+      if (e.outil === "fenetre") {
+        var f = Fen.ouvrir({
+          type: e.type || "document",
+          titre: e.titre || "Sans titre",
+          data: {
+            colonnes: e.colonnes || [],
+            lignes: e.lignes || [],
+            elements: e.elements || [],
+            paragraphes: e.paragraphes || [],
+            series: e.series || [],
+            texte: e.texte || "",
+            titre: e.titre || ""
+          }
+        });
+        cree.push(f);
+      } else if (e.outil === "ajouter") {
+        var cible = Fen.trouver(e.fenetre) || cree[cree.length - 1];
+        if (cible) {
+          if (cible.type === "liste") {
+            cible.data.elements = (cible.data.elements || []).concat(e.elements || []);
+          } else {
+            cible.data.lignes = (cible.data.lignes || []).concat(e.lignes || []);
+          }
+          Fen.rendre(cible);
+        }
+      } else if (e.outil === "remplacer") {
+        var c2 = Fen.trouver(e.fenetre) || cree[cree.length - 1];
+        if (c2 && e.lignes) { c2.data.lignes = e.lignes; Fen.rendre(c2); }
+      } else if (e.outil === "fermer") {
+        if (e.fenetre) Fen.fermer(e.fenetre);
+      }
+    } catch (err) {
+      setEtat("ERREUR");
+      toast("Une étape n'a pas pu être exécutée");
+      return Promise.reject(err);
+    }
+  }
+
+  if (plan.memoire && typeof plan.memoire === "object") {
+    var m = LS.lire("yanis.memoire", {});
+    for (var k in plan.memoire) if (Object.prototype.hasOwnProperty.call(plan.memoire, k)) m[k] = plan.memoire[k];
+    LS.ecrire("yanis.memoire", m);
+  }
+
+  Fen.sauver();
+  return Promise.resolve(cree);
+}
+
+/* ------------------------------------------------------------------ 15. CERVEAU LOCAL */
+/* Sert uniquement quand aucune clé n'est enregistrée : l'interface reste
+   démontrable, et le bandeau indique clairement qu'aucune IA n'est appelée. */
+function cerveauLocal(texte) {
+  var t = texte.toLowerCase();
+
+  if (/r[ée]union|repas|famille|anniversaire|mariage/.test(t)) {
+    return {
+      parole: "J'ai créé le planning de ta réunion et je l'ai déjà rempli. Tu peux modifier chaque case en la touchant.",
+      etapes: [{
+        outil: "fenetre", type: "planning", titre: "Réunion de famille",
+        colonnes: ["Moment", "Quoi", "Qui", "Notes"],
+        lignes: [
+          ["Avant", "Préparer la liste des invités", "Moi", "Confirmer les présences"],
+          ["Avant", "Réserver la salle", "Moi", "Vérifier la capacité"],
+          ["Matin", "Courses et boissons", "Moi", "Prévoir les allergies"],
+          ["Midi", "Repas", "Tous", "Servir à 13h"],
+          ["Après-midi", "Photos et café", "Tous", ""],
+          ["Soir", "Rangement", "Tous", ""]
+        ]
+      }],
+      memoire: { "dernier_projet": "réunion de famille" }
+    };
+  }
+
+  if (/liste|courses|t[âa]ches|[àa] faire/.test(t)) {
+    return {
+      parole: "Voici ta liste, déjà remplie. Touche une case pour cocher.",
+      etapes: [{
+        outil: "fenetre", type: "liste", titre: "Liste",
+        elements: [
+          { texte: "Définir l'objectif principal", fait: false },
+          { texte: "Lister les personnes concernées", fait: false },
+          { texte: "Fixer une date", fait: false },
+          { texte: "Préparer le nécessaire", fait: false }
+        ]
+      }]
+    };
+  }
+
+  if (/tableau|compar|prix|co[ûu]t/.test(t)) {
+    return {
+      parole: "J'ai créé un tableau de comparaison. Dis-moi quelles options comparer et je le remplis.",
+      etapes: [{
+        outil: "fenetre", type: "tableau", titre: "Comparaison",
+        colonnes: ["Option", "Avantage", "Limite", "Coût"],
+        lignes: [
+          ["Option A", "Simple", "Limité", "—"],
+          ["Option B", "Complet", "Plus long", "—"]
+        ]
+      }]
+    };
+  }
+
+  if (/projet|[ée]tapes|plan|organis/.test(t)) {
+    return {
+      parole: "J'ai structuré ton projet en trois colonnes.",
+      etapes: [{
+        outil: "fenetre", type: "kanban", titre: "Projet",
+        colonnes: [
+          { nom: "À faire", cartes: ["Cadrer le besoin", "Lister les contraintes"] },
+          { nom: "En cours", cartes: ["Première version"] },
+          { nom: "Terminé", cartes: [] }
+        ]
+      }]
+    };
+  }
+
+  /* phrase de demande sans mot-clé reconnu : on ne reste pas muet, on ouvre
+     un espace de travail génériques que l'IA remplira ensuite */
+  if (/pr[ée]pare|cr[ée]e|fais|organise|aide|besoin|veux|peux/.test(t)) {
+    return {
+      parole: "Aucune clé n'est enregistrée : je fonctionne en démonstration. Voici un espace de travail vide, que je remplirai dès que tu auras ajouté ta clé.",
+      etapes: [{
+        outil: "fenetre", type: "liste", titre: "Mon espace",
+        elements: [
+          { texte: "Ajouter une clé Groq dans les réglages", fait: false },
+          { texte: "Décrire ce que je veux accomplir", fait: false },
+          { texte: "Reposer la demande à YANIS", fait: false }
+        ]
+      }]
+    };
+  }
+
+  return {
+    parole: "Mode démonstration : aucune clé n'est enregistrée, donc je ne peux pas réfléchir. Ouvre les réglages et colle une clé Groq gratuite.",
+    etapes: []
+  };
+}
+
+/* ------------------------------------------------------------------ 16. ENVOI */
+var occupe = false;
+var sequenceEnvoi = 0;
+
+function envoyer(texte) {
+  texte = String(texte || "").trim();
+  if (!texte || occupe) return;
+  occupe = true;
+  muet();
+  $("#champ").value = "";
+
+  setEtat("COMPREHENSION");
+
+  var planifier;
+  var minuteurReflexion = 0;
+  var maSequence = ++sequenceEnvoi;
+
+  function estObsolete() { return maSequence !== sequenceEnvoi; }
+
+  if (!Config.prete()) {
+    planifier = new Promise(function (res) {
+      setTimeout(function () { res(cerveauLocal(texte)); }, 420);
+    });
+  } else {
+    Conversation.ajouter("user", texte);
+    var messages = [{ role: "system", content: PROMPT_SYSTEME }];
+    var mem = memoireTexte();
+    if (mem) messages.push({ role: "system", content: mem });
+    messages.push({ role: "system", content: etatFenetresTexte() });
+    messages = messages.concat(Conversation.messages);
+
+    minuteurReflexion = setTimeout(function () {
+      if (!estObsolete() && etatCourant === "COMPREHENSION") setEtat("REFLEXION");
+    }, 220);
+
+    planifier = appelIA(messages).then(function (brut) {
+      var plan = extraireJSON(brut);
+      if (!plan) throw new Error("Le modèle n'a pas renvoyé un plan exécutable");
+      return plan;
+    });
+  }
+
+  planifier.then(function (plan) {
+    if (estObsolete()) return null;
+    clearTimeout(minuteurReflexion);
+    return executerPlan(plan).then(function () { return plan; });
+  }).then(function (plan) {
+    if (!plan || estObsolete()) { if (estObsolete()) occupe = false; return; }
+    clearTimeout(minuteurReflexion);
+    setEtat("REPONSE");
+    dire(plan.parole || "C'est fait.");
+    if (Config.prete() && plan.parole) Conversation.ajouter("assistant", plan.parole);
+    setTimeout(function () { if (!estObsolete()) setEtat("VEILLE"); }, 2200);
+    occupe = false;
+  }).catch(function (err) {
+    if (estObsolete()) { occupe = false; return; }
+    clearTimeout(minuteurReflexion);
+    setEtat("ERREUR");
+    var msg = err && err.message ? err.message : "Erreur inconnue";
+    dire("Je n'ai pas pu terminer : " + msg, false);
+    toast(msg, 3600);
+    setTimeout(function () { if (!estObsolete()) setEtat("VEILLE"); }, 2400);
+    occupe = false;
+  });
+}
+
+$("#formTexte").addEventListener("submit", function (ev) {
+  ev.preventDefault();
+  envoyer($("#champ").value);
+});
+
+/* ------------------------------------------------------------------ 17. REGLAGES UI */
+function ouvrirTiroir() {
+  var c = Config.lire();
+  $("#selFournisseur").value = c.fournisseur;
+  $("#inCle").value = c.cle || "";
+  $("#inModele").value = c.modele || FOURNISSEURS[c.fournisseur].modele;
+  $("#retour").textContent = "";
+  $("#tiroir").hidden = false;
+}
+function fermerTiroir() { $("#tiroir").hidden = true; }
+
+$("#btnCles").onclick = ouvrirTiroir;
+$("#btnFermerTiroir").onclick = fermerTiroir;
+$("#tiroir").addEventListener("click", function (ev) {
+  if (ev.target.id === "tiroir") fermerTiroir();
+});
+$("#selFournisseur").onchange = function () {
+  var f = this.value;
+  if (!$("#inModele").value || $("#inModele").value === FOURNISSEURS.groq.modele ||
+      $("#inModele").value === FOURNISSEURS.openrouter.modele) {
+    $("#inModele").value = FOURNISSEURS[f].modele;
+  }
+};
+
+$("#btnSauver").onclick = function () {
+  var c = {
+    fournisseur: $("#selFournisseur").value,
+    cle: $("#inCle").value.trim(),
+    modele: $("#inModele").value.trim() || FOURNISSEURS[$("#selFournisseur").value].modele
+  };
+  Config.ecrire(c);
+  if (c.cle) { $("#retour").textContent = "Clé enregistrée sur cet appareil."; toast("Clé enregistrée"); }
+  else { $("#retour").textContent = "Aucune clé : le mode démonstration reste actif."; }
+};
+
+$("#btnTester").onclick = function () {
+  var c = {
+    fournisseur: $("#selFournisseur").value,
+    cle: $("#inCle").value.trim(),
+    modele: $("#inModele").value.trim() || FOURNISSEURS[$("#selFournisseur").value].modele
+  };
+  if (!c.cle) { $("#retour").textContent = "Entre d'abord une clé."; return; }
+  Config.ecrire(c);
+  $("#retour").textContent = "Test en cours…";
+  setEtat("REFLEXION");
+  appelIA([
+    { role: "system", content: 'Réponds uniquement par {"ok":true}' },
+    { role: "user", content: "test" }
+  ]).then(function () {
+    $("#retour").textContent = "Connexion réussie. " + FOURNISSEURS[c.fournisseur].nom + " répond.";
+    toast("Connexion OK");
+    setEtat("VEILLE");
+  }).catch(function (e) {
+    $("#retour").textContent = "Échec : " + e.message;
+    setEtat("ERREUR");
+    setTimeout(function () { setEtat("VEILLE"); }, 2000);
+  });
+};
+
+$("#btnToutEffacer").onclick = function () {
+  LS.effacer("yanis.config");
+  LS.effacer("yanis.conversation");
+  LS.effacer("yanis.memoire");
+  LS.effacer("yanis.fenetres");
+  Fen.fermerTout();
+  Conversation.vider();
+  muet();
+  $("#inCle").value = "";
+  $("#retour").textContent = "Tout a été effacé de cet appareil.";
+  toast("Données effacées");
+};
+
+/* ------------------------------------------------------------------ 18. REACTIF AUDIO */
+/* Le micro pilote l'amplitude du réacteur quand on écoute. */
+function capterNiveau() {
+  if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) return;
+  navigator.mediaDevices.getUserMedia({ audio: true }).then(function (flux) {
+    var ctx = new (window.AudioContext || window.webkitAudioContext)();
+    var src = ctx.createMediaStreamSource(flux);
+    var an = ctx.createAnalyser();
+    an.fftSize = 512;
+    src.connect(an);
+    var buf = new Uint8Array(an.frequencyBinCount);
+
+    function lire() {
+      an.getByteFrequencyData(buf);
+      var somme = 0;
+      for (var i = 0; i < buf.length; i++) somme += buf[i];
+      var moy = somme / buf.length / 255;
+      niveauAudio = etatCourant === "ECOUTE" ? Math.min(1, moy * 3.2) : 0;
+      requestAnimationFrame(lire);
+    }
+    lire();
+  }).catch(function () { /* refusé : le réacteur garde son animation interne */ });
+}
+
+/* ------------------------------------------------------------------ 19. DEMARRAGE */
+(function demarrer() {
+  if (window.ArenaAndroid && typeof window.ArenaAndroid.platform === "function") {
+    /* expose la version si le pont natif la fournit */
+    try { window.__yanisVersion = window.ArenaAndroid.version(); } catch (e) {}
+  }
+
+  Conversation.charger();
+  Fen.restaurer();
+
+  /* si le pont natif expose la parole, on l'utilise */
+  if (window.ArenaAndroid && typeof window.ArenaAndroid.speak === "function") {
+    voix.lire = function (txt) {
+      try { window.ArenaAndroid.speak(String(txt).slice(0, 600), "fr-FR"); } catch (e) {}
+    };
+  }
+
+  setTimeout(function () {
+    if (!Config.prete()) {
+      dire("Je suis YANIS. Je fonctionne pour l'instant en démonstration, sans intelligence connectée. Ouvre les réglages pour ajouter ta clé Groq.", false);
+    } else {
+      dire("Je suis prêt.", true);
+    }
+  }, 900);
+
+  setTimeout(function () { setEtat("VEILLE"); }, 600);
+
+  document.addEventListener("visibilitychange", function () {
+    if (document.hidden) voix.stop();
+  });
+
+  window.__yanisReady = true;
+})();
+</script>
+</body>
+</html>
